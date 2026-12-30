@@ -104,11 +104,14 @@ Bei HTTP 422 werden höchstens acht bekannte Schema-Feldpfade aus der begrenzten
 python3.14 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install --group dev
+.venv/bin/python -m pip install --group dev -c "$(.venv/bin/python scripts/ha_constraints.py)"
 .venv/bin/pytest
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 .venv/bin/python scripts/validate_repository.py
 ```
+
+Der zweite Installationsschritt gleicht indirekte Pakete wie `habluetooth` an die Versionen an, die das installierte Home-Assistant-Release selbst festlegt. Ohne ihn installiert pip neuere, mit der Testbibliothek inkompatible Versionen.
 
 Die Tests verwenden echte Home-Assistant-Config-Entries, Flows und Sensorplattformen sowie einen simulierten Laravel-Empfänger über HTTPS mit eigener, ausschließlich in Tests vertrauter CA. OS-Aufrufe und Supervisor-Antworten werden simuliert; getestet werden auch Scope/Nenner, Startup, fehlende Berechtigungen, Registry-Zählregeln, alle vier gemeldeten Updates, sieben Kategorien, vollständige/teilweise Erfassung, 4.096 Quellen, Requests über 64 KiB und das 2-MiB-Limit, feste Retry-Inhalte, 404/409, Coalescing, Uhrkorrektur und parallele Heartbeats bei wartender Erfassung bzw. wartendem Monitoring-HTTP. Sie benötigen keinen echten Laravel-Server. Die offizielle Testbibliothek `pytest-homeassistant` ist auf HA 2026.11.0 festgelegt. CI führt Tests, Ruff, Paketprüfungen sowie die offiziellen hassfest- und HACS-Actions aus.
 

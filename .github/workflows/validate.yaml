@@ -19,6 +19,8 @@ jobs:
         with:
           python-version: "3.14"
       - run: python -m pip install --group dev
+      # Realign transitive packages (e.g. habluetooth) with the versions this Home Assistant release ships.
+      - run: python -m pip install --group dev -c "$(python scripts/ha_constraints.py)"
       - run: ruff check .
       - run: ruff format --check .
       - run: python scripts/validate_repository.py
