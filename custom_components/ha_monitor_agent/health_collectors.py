@@ -98,14 +98,14 @@ def collect_repairs(hass: HomeAssistant, instance_id: str) -> dict[str, Any]:
         # Persisted issues that were not raised again this session are inactive.
         if not issue.active:
             return None
-        if issue.severity not in {"critical", "error", "warning"}:
-            raise ValueError("unsupported_severity")
+        # HA restores persistent issues from storage with a plain string severity.
+        severity = ir.IssueSeverity(issue.severity)
         return {
             "key": source_key(f"{issue.domain}:{issue.issue_id}", instance_id),
             "domain": _domain(issue.domain),
             "name": None,
             "status": "ignored" if issue.dismissed_version is not None else "open",
-            "severity": issue.severity.value,
+            "severity": severity.value,
         }
 
     return _collection(ir.async_get(hass).issues.values(), project, 100, "all")
