@@ -31,7 +31,7 @@ Source keys preserve contract-safe local identities, normally `domain:issue_id`,
 
 ## Backup evidence and limitations
 
-The native API was inspected against HA **2026.10.4 and 2026.11.0**. Tests exercise the real installed 2026.11.0 `BackupManager`, `async_get_manager`, `async_subscribe_events`, `async_on_backup_event` and native event classes. A test also invokes the public `async_create_backup` failure path with a simulated failing backend. The 2026.10.4 source has the same relevant event/getter/subscription API; a full 2026.10 runtime test is not claimed.
+The native API was inspected against HA **2026.10.4 and 2026.11.0**. Tests exercise the real installed `BackupManager`, `async_get_manager`, `async_subscribe_events`, `async_on_backup_event` and native event classes. A test also invokes the public `async_create_backup` failure path with a simulated failing backend. The suite runs against 2026.10.4 and 2026.12.4, and weekly against the newest stable and beta release.
 
 `CreateBackupEvent` has `state`, `stage` and bounded native `reason`, but **no event timestamp**. The synchronous callback records UTC time when the native manager emits the initial `in_progress` event with `stage=None`. Intermediate stages do not advance attempt start. A terminal `completed` event supplies the observed completion time and status `ok`; a terminal `failed` event supplies `failed`. Both manual and automatic creations through that manager use this lifecycle. Restore, receive/upload and idle events do not imply successful creation. A running backup remains running without an arbitrary timeout policy.
 

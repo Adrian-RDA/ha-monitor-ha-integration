@@ -26,6 +26,54 @@ jobs:
       - run: python scripts/validate_repository.py
       - run: pytest
 
+  # The tests job covers the current stable release pinned in pyproject.toml.
+  minimum:
+    name: tests (Home Assistant 2026.10.4, minimum)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # pytest-homeassistant starts with 2026.11; 0.13.375 is its predecessor for 2026.10.4.
+      - run: python -m pip install --group test-tools "pytest-homeassistant-custom-component==0.13.375"
+      - run: >-
+          python -m pip install --group test-tools "pytest-homeassistant-custom-component==0.13.375"
+          $(python scripts/hassio_requirements.py) -c "$(python scripts/ha_constraints.py)"
+      - run: pytest
+
+  # Moving targets run weekly and on demand, so a new Home Assistant release
+  # cannot turn an unrelated pull request red.
+  upcoming:
+    name: tests (newest Home Assistant, ${{ matrix.channel }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: stable
+            pre: ""
+          - channel: beta
+            pre: "--pre"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # Only the harness may be a pre-release; it pins the matching Home Assistant.
+      - id: harness
+        run: |
+          python -m pip download --no-deps -d /tmp/harness ${{ matrix.pre }} pytest-homeassistant
+          version="$(basename /tmp/harness/pytest_homeassistant-*.whl | cut -d- -f2)"
+          echo "requirement=pytest-homeassistant==$version" >> "$GITHUB_OUTPUT"
+          echo "Home Assistant $version" >> "$GITHUB_STEP_SUMMARY"
+      - run: python -m pip install --group test-tools "${{ steps.harness.outputs.requirement }}"
+      - run: >-
+          python -m pip install --group test-tools "${{ steps.harness.outputs.requirement }}"
+          $(python scripts/hassio_requirements.py) -c "$(python scripts/ha_constraints.py)"
+      - run: pytest
+
   hassfest:
     runs-on: ubuntu-latest
     steps:

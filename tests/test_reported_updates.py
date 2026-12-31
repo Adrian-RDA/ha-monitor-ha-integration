@@ -227,6 +227,10 @@ class PackageUpdate(UpdateEntity):
     def has_update(self):
         return True
 
+    def version_is_newer(self, latest_version, installed_version):
+        """HA 2026.10 has no has_update and compares the versions instead."""
+        return True
+
 
 async def test_native_package_update_without_title_or_install_is_exportable(hass):
     assert await async_setup_component(hass, "update", {})

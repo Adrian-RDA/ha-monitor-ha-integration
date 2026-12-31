@@ -11,6 +11,7 @@ from unittest.mock import patch
 from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
 from homeassistant.components.http import current_request
 from homeassistant.components.http.ban import KEY_BAN_MANAGER
+from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -162,7 +163,9 @@ async def test_users_and_tokens_are_pseudonymous_unless_names_are_approved(
 
 
 @pytest.mark.parametrize("native", [False, True])
-async def test_last_token_use_requires_native_tracking(hass, hass_admin_user, native):
+async def test_last_token_use_requires_native_tracking(
+    hass, hass_admin_user, monkeypatch, native
+):
     token = await hass.auth.async_create_refresh_token(
         hass_admin_user,
         client_name="Tracked",
@@ -170,13 +173,41 @@ async def test_last_token_use_requires_native_tracking(hass, hass_admin_user, na
     )
     now = dt_util.utcnow()
     token.last_used_at, token.last_used_ip = now, "::ffff:192.0.2.7"
+    # HA 2026.12 added this method together with the use it records.
+    method = "async_log_access_token_usage"
     if native:
-        # HA 2026.12 added this method together with the use it records.
-        hass.auth.async_log_access_token_usage = lambda *_: None
+        monkeypatch.setattr(hass.auth, method, lambda *_: None, raising=False)
+    else:
+        monkeypatch.delattr(type(hass.auth), method, raising=False)
     result = await collect_tokens(hass, "instance", now)
     assert result["usage_tracking"] is native
     assert result["items"][0]["last_used_ip"] == ("192.0.2.7" if native else None)
     assert result["items"][0]["last_used_at"] == (now.isoformat() if native else None)
+
+
+async def test_real_token_use_is_reported_when_home_assistant_records_it(
+    hass, hass_admin_user, hass_client_no_auth
+):
+    assert await async_setup_component(hass, "api", {})
+    token = await hass.auth.async_create_refresh_token(
+        hass_admin_user,
+        client_name="Used",
+        token_type=TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN,
+    )
+    access_token = hass.auth.async_create_access_token(token)
+    client = await hass_client_no_auth()
+    response = await client.get(
+        "/api/", headers={"Authorization": f"Bearer {access_token}"}
+    )
+    assert response.status == 200
+    result = await collect_tokens(hass, "instance", dt_util.utcnow())
+    item = result["items"][0]
+    version = tuple(int(part) for part in HA_VERSION.split(".")[:2])
+    assert result["usage_tracking"] is (version >= (2026, 12))
+    if result["usage_tracking"]:
+        assert item["last_used_at"] and item["last_used_ip"] == "127.0.0.1"
+    else:
+        assert item["last_used_at"] is item["last_used_ip"] is None
 
 
 async def test_observer_window_grouping_and_hostile_reverse_dns(freezer):
