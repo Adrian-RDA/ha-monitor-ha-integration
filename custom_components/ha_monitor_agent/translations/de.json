@@ -66,7 +66,8 @@
           "health_repair_texts": "Reparaturtitel und -beschreibungen übertragen",
           "security_sections": "Security-Bereiche zur Erfassung und Übertragung",
           "security_names": "Benutzer- und Tokennamen übertragen",
-          "connections_enabled": "Ausgehende Internetverbindungen erfassen und übertragen"
+          "connections_enabled": "Ausgehende Internetverbindungen erfassen und übertragen",
+          "remote_access": "Fernzugriff auf die Weboberfläche über den Monitor erlauben"
         },
         "data_description": {
           "health_devices": "Überträgt stabile, lokale Geräte-IDs der gemeldeten Entitäten. Keine Hardwarekennungen und keine Aussage über einen Geräteausfall. Gerätenamen erfordern zusätzlich die Namensfreigabe.",
@@ -74,7 +75,8 @@
           "health_repair_texts": "Standardmäßig aus. Überträgt die Texte offener Reparaturen in der Systemsprache von Home Assistant. Sie können Namen von Entitäten, Automationen, Dashboards oder Backup-Zielen enthalten. Linkziele und Internetadressen werden entfernt. Erfordert einen HA-Monitor-Server, der Reparaturbeschreibungen annimmt; ein älterer Server weist den gesamten Health-Bericht ab.",
           "security_sections": "Standardmäßig ist kein Bereich freigegeben. Jeder ausgewählte Bereich wird alle fünf Minuten übertragen. Fehlgeschlagene Anmeldungen, IP-Sperren und Tokens enthalten IP-Adressen mit Zeitpunkt. Tokens selbst, Header, Request-Inhalte und aufgerufene Adressen verlassen Home Assistant nie. Erfordert einen HA-Monitor-Server mit Security v1.",
           "security_names": "Standardmäßig aus. Ohne Freigabe erscheinen Benutzer und langlebige Tokens nur mit einer pseudonymen Kennung.",
-          "connections_enabled": "Standardmäßig aus. Überträgt alle fünf Minuten Zieladresse, Hostname, Port, Anzahl, Zeitpunkt und die verursachende Integration jeder Internetverbindung von Home Assistant Core. Ziele im lokalen Netz, URLs, Header und Inhalte werden nie erfasst. Hostnamen können Kontokennungen enthalten. Nutzt einen Python-Audit-Hook; nach dem Ausschalten bleibt er bis zum nächsten Neustart ohne Funktion geladen. Erfordert einen HA-Monitor-Server mit Connections v1."
+          "connections_enabled": "Standardmäßig aus. Überträgt alle fünf Minuten Zieladresse, Hostname, Port, Anzahl, Zeitpunkt und die verursachende Integration jeder Internetverbindung von Home Assistant Core. Ziele im lokalen Netz, URLs, Header und Inhalte werden nie erfasst. Hostnamen können Kontokennungen enthalten. Nutzt einen Python-Audit-Hook; nach dem Ausschalten bleibt er bis zum nächsten Neustart ohne Funktion geladen. Erfordert einen HA-Monitor-Server mit Connections v1.",
+          "remote_access": "Standardmäßig aus. Hält eine ausgehende Verbindung zum Relay des HA-Monitor-Servers offen. Berechtigte Monitor-Benutzer können darüber die Weboberfläche dieses Home Assistant öffnen; die Anmeldung mit einem Home-Assistant-Benutzer bleibt nötig. Das Relay entschlüsselt den Datenverkehr und könnte ihn mitlesen, daher nur einem selbst betriebenen Relay vertrauen. Ausschalten beendet alle Sitzungen. Erfordert, dass in den HTTP-Einstellungen von Home Assistant 127.0.0.1 als vertrauenswürdiger Proxy eingetragen ist."
         }
       }
     }
@@ -159,6 +161,10 @@
     "connections_blocked": {
       "title": "HA Monitor: Übertragung der Verbindungsberichte gestoppt",
       "description": "Der Empfänger hat Connections v1 abgewiesen ({reason}). HTTP 404 bedeutet, dass der Server Connections v1 noch nicht unterstützt. Server aktualisieren oder Konfiguration korrigieren und die Integration neu laden. Alle anderen Übertragungen laufen unabhängig weiter."
+    },
+    "remote_blocked": {
+      "title": "HA Monitor: Fernzugriff ist nicht möglich",
+      "description": "Der Fernzugriff ist eingeschaltet, kann aber nicht aufgebaut werden ({reason}). trusted_proxies: In den HTTP-Einstellungen von Home Assistant X-Forwarded-For einschalten und 127.0.0.1 als vertrauenswürdigen Proxy eintragen, danach neu starten. trusted_networks: Die Anmeldung über vertrauenswürdige Netzwerke lässt sich nicht sicher mit dem Fernzugriff kombinieren. local_tls: Home Assistant verwendet selbst ein TLS-Zertifikat, das unterstützt der Fernzugriff noch nicht. server_host: Home Assistant ist nicht über 127.0.0.1 erreichbar. http_404: Der HA-Monitor-Server bietet den Fernzugriff nicht an. Alle anderen Übertragungen laufen unabhängig weiter."
     }
   },
   "selector": {

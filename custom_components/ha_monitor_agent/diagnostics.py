@@ -110,4 +110,13 @@ async def async_get_config_entry_diagnostics(
             "coverage": data["coverage"] if data else "unknown",
             "destinations": len(data["items"]) if data else None,
         }
+    if sender.remote is not None:
+        remote = sender.remote
+        # State only: the relay address and visitors stay out of support files.
+        result["remote_access"] = {
+            "enabled": remote.enabled,
+            "status": remote.status,
+            "last_error": remote.last_error,
+            "sessions": len(remote.sessions),
+        }
     return result

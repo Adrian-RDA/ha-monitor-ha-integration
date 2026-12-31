@@ -693,3 +693,61 @@ Web reads use existing `instances.view` and instance ACLs; hidden instances rema
 - `hours`: at most 24 full UTC hours, not after `observed_at` and at most 48 hours old. Reports repeat the agent's six-hour window. The server keeps the highest count per hour, so repeated and late reports never count twice.
 - URLs, paths, query strings, headers, contents and local destinations are not part of the contract and must never be sent.
 - Response as in Security v1. An older observation adds hours but does not replace the current state.
+
+## Remote access v1 (prototype)
+
+`POST /api/v1/agents/remote`, sent by integration 0.8.0 and later, only while remote access is switched on in its options. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 65,536 bytes, 30 rejected credentials/minute per source IP and six requests/minute per instance.
+
+```json
+{
+    "schema_version": 1,
+    "instance_id": "8d6bbf0e-35c4-4c0f-9e53-0f3a3f3f8a11",
+    "sent_at": "2026-12-31T12:00:01+00:00"
+}
+```
+
+Response, or HTTP 404 if the server does not offer remote access for this instance:
+
+```json
+{
+    "schema_version": 1,
+    "relay_url": "https://ha.example.com",
+    "public_key": "base64 of the 32-byte Ed25519 key",
+    "agent_ticket": "payload.signature"
+}
+```
+
+### Tickets
+
+`base64url(claims) "." base64url(signature)` without padding. The Ed25519 signature covers `ha-monitor-remote-v1.` followed by the encoded claims. Times are Unix seconds. Only the monitor can sign; relay and agent verify.
+
+| Claim  | Agent ticket  | Session ticket                                                 |
+| ------ | ------------- | -------------------------------------------------------------- |
+| `typ`  | `agent`       | `session`                                                      |
+| `ins`  | instance UUID | instance UUID                                                  |
+| `exp`  | 60 seconds    | 60 seconds to redeem, once                                     |
+| `sid`  |               | session UUID, also in the audit log                            |
+| `host` |               | host the browser must use                                      |
+| `end`  |               | end of the session, 30 minutes; at most one hour is accepted   |
+
+### Tunnel
+
+The agent opens a WebSocket to `/.ha-monitor/agent` on the relay with `Authorization: Bearer <agent ticket>` and `X-Tunnel-Version: 1`. The browser posts `ticket=<session ticket>` to `/.ha-monitor/session`. The relay passes the ticket on, and the agent checks it again before the relay sets a cookie.
+
+Every binary message is one frame: type (1 byte), stream (4 bytes, big-endian), payload of at most 65,536 bytes. Text messages are not allowed.
+
+| Type | Name                        | Payload                                                                                  |
+| ---- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| 1    | `OPEN`                      | JSON: `sid`, `method`, `path`, `headers`, `client`, `websocket`, `body`; only from relay |
+| 2    | `HEAD`                      | JSON: `status`, `headers`; 101 confirms a WebSocket                                      |
+| 3    | `DATA`                      | body bytes, or a part of a WebSocket message                                             |
+| 4    | `END`                       | the body is complete                                                                     |
+| 5    | `RESET`                     | stream aborted                                                                           |
+| 6    | `WINDOW`                    | 4 bytes: credit for bytes that were read                                                 |
+| 7, 8 | `TEXT`, `BINARY`            | last part of a WebSocket message                                                         |
+| 9    | `CLOSE`                     | JSON: `code`                                                                             |
+| 10   | `SESSION`                   | stream 0, relay to agent: `ticket`, `client`                                             |
+| 11   | `RESULT`                    | stream 0, agent to relay: `sid`, `ok`                                                    |
+| 12   | `SESSION_END`               | stream 0, both directions: `sid`                                                         |
+
+Each stream may have 1 MiB unread per direction; a frame counts at least 256 bytes. At most 128 streams run at once. `relay/tunnel.py` and `relay/tickets.py` are identical copies of the files in the integration; raise `TUNNEL_VERSION` for incompatible changes.

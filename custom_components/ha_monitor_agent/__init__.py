@@ -12,6 +12,7 @@ from .const import CONF_SERVER_URL, DOMAIN
 from .health import HealthCoordinator
 from .health_history import backup_history_store
 from .monitoring import MonitoringCoordinator
+from .remote import RemoteAccess
 from .security import SecurityCoordinator
 from .sender import HeartbeatSender
 
@@ -45,6 +46,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> boo
     sender.health.async_start()
     sender.security = SecurityCoordinator(hass, entry, sender)
     sender.security.async_start()
+    sender.remote = RemoteAccess(hass, entry, sender)
+    sender.remote.async_start()
     # Neither local I/O nor the receiver's initial response gates the other task.
     sender.monitoring.async_start()
     # Local collection must also work with a revoked/unreachable credential.
@@ -75,5 +78,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> No
     ir.async_delete_issue(hass, DOMAIN, f"health_blocked_{entry.entry_id}")
     ir.async_delete_issue(hass, DOMAIN, f"security_blocked_{entry.entry_id}")
     ir.async_delete_issue(hass, DOMAIN, f"connections_blocked_{entry.entry_id}")
+    ir.async_delete_issue(hass, DOMAIN, f"remote_blocked_{entry.entry_id}")
     ir.async_delete_issue(hass, DOMAIN, f"update_export_incomplete_{entry.entry_id}")
     await backup_history_store(hass, entry.entry_id).async_remove()

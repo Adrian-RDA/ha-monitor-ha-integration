@@ -185,6 +185,8 @@ class LaravelBackend:
         self.security_requests = []
         self.security_responses = deque()
         self.security_started = asyncio.Event()
+        self.remote_requests, self.remote_offer = [], None
+        self.relay_handler = None
         self.connections_requests = []
         self.connections_responses = deque()
         self.connections_started = asyncio.Event()
@@ -517,6 +519,20 @@ class LaravelBackend:
             }
         )
 
+    async def remote(self, request):
+        """Offer this same server as the relay, or answer like an older server."""
+        payload = await request.json()
+        self.remote_requests.append(payload)
+        assert request.headers["Authorization"] == f"Bearer {self.token}"
+        assert set(payload) == {"schema_version", "instance_id", "sent_at"}
+        assert payload["instance_id"] == self.instance_id
+        if self.remote_offer is None:
+            return web.json_response({}, status=404)
+        return web.json_response(self.remote_offer)
+
+    async def relay(self, request):
+        return await self.relay_handler(request)
+
 
 if LEGACY_HARNESS:
 
@@ -550,6 +566,8 @@ async def backend(hass, socket_enabled):
     app.router.add_post("/api/v1/agents/health", backend.health)
     app.router.add_post("/api/v1/agents/security", backend.security)
     app.router.add_post("/api/v1/agents/connections", backend.connections)
+    app.router.add_post("/api/v1/agents/remote", backend.remote)
+    app.router.add_get("/.ha-monitor/agent", backend.relay)
     server = TestServer(app, scheme="https")
     await server.start_server(ssl=server_context)
     backend.url = str(server.make_url("/")).rstrip("/")

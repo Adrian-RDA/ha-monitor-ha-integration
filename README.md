@@ -2,7 +2,7 @@
 
 ![HA Monitor](custom_components/ha_monitor_agent/brand/icon.png)
 
-Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.7.0` (Monitoring Snapshot v2, System Health v1, Security v1 und Connections v1). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
+Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.8.0` (Monitoring Snapshot v2, System Health v1, Security v1, Connections v1 und Fernzugriff als Prototyp). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
 
 ## Installation
 
@@ -97,6 +97,18 @@ Benutzer und Tokens erscheinen mit einer pseudonymen Kennung; Namen erfordern zu
 - **Technik:** ein lesender Python-Audit-Hook, keine veränderten Funktionen in Home Assistant oder Bibliotheken. Python kann einen solchen Hook nicht entladen: Nach dem Ausschalten bleibt er bis zum nächsten Neustart ohne Funktion geladen.
 
 **Zuerst den HA-Monitor-Server aktualisieren:** Ein älterer Server antwortet mit HTTP 404; dann stoppt nur diese Übertragung. Details und gemessene Last: [Verbindungserfassung](docs/CONNECTION_COLLECTION.md).
+
+## Fernzugriff auf die Weboberfläche (Prototyp, ab 0.8.0)
+
+**Konfigurieren → Fernzugriff auf die Weboberfläche über den Monitor erlauben** ist standardmäßig aus. Eingeschaltet hält die Integration eine ausgehende Verbindung zum Relay des HA-Monitor-Servers offen. Berechtigte Benutzer des Monitors öffnen darüber die Weboberfläche dieses Home Assistant, ohne Portweiterleitung. Eine Sitzung endet nach 30 Minuten.
+
+- **Voraussetzung:** In den HTTP-Einstellungen von Home Assistant ist X-Forwarded-For eingeschaltet und `127.0.0.1` als vertrauenswürdiger Proxy eingetragen.
+- **Anmeldung:** Die Anmeldung mit einem Home-Assistant-Benutzer bleibt nötig. Die Integration prüft jede Freigabe des Monitors selbst.
+- **Vertrauen:** Das Relay entschlüsselt den Datenverkehr und könnte ihn mitlesen oder verändern. Nur mit einem selbst betriebenen Relay im eigenen Netz verwenden.
+- **Nicht möglich:** eigenes TLS-Zertifikat in Home Assistant und Anmeldung über vertrauenswürdige Netzwerke. Der Grund steht dann unter **Reparaturen**.
+- **Beenden:** Ausschalten trennt alle Sitzungen sofort.
+
+Technik und Grenzen: [Fernzugriff](docs/REMOTE_ACCESS.md).
 
 ## Verbindungsfehler und Grenzen
 
