@@ -380,8 +380,12 @@ async def test_relay_with_its_own_certificate(hass, backend, entry, http, relay)
     # This session knows public authorities only, like the one of Home Assistant.
     async with ClientSession() as session:
         remote = await start(hass, backend, entry, session)
-        await asyncio.wait_for(relay.connected.wait(), 2)
-        assert remote.status == "connected"
+        # The relay sees the connection slightly before the agent does.
+        for _ in range(100):
+            if remote.status == "connected":
+                break
+            await asyncio.sleep(0.02)
+        assert (remote.status, relay.connections) == ("connected", 1)
         await remote.async_stop()
         await remote._local.close()
 
