@@ -22,7 +22,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, flush_store
 
 from custom_components.ha_monitor_agent.health_collectors import (
     BackupCollector,
@@ -206,12 +206,35 @@ async def test_caps_with_known_totals_and_deterministic_subsets(
     assert collector(hass, entry.unique_id) == result
 
 
-async def test_bad_record_isolated_and_instance_local_digest(hass, entry):
+async def test_persistent_repair_restored_from_storage_stays_complete(
+    hass, hass_storage, entry
+):
+    ir.async_create_issue(
+        hass,
+        "test",
+        "persistent",
+        is_fixable=False,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="test",
+    )
+    before = collect_repairs(hass, entry.unique_id)
+    await flush_store(ir.async_get(hass)._store)
+    await ir.async_load(hass)
+    restored = ir.async_get(hass).async_get_issue("test", "persistent")
+    assert type(restored.severity) is str
+    result = collect_repairs(hass, entry.unique_id)
+    assert result == before
+    assert result["coverage"] == "complete" and result["total"] == 1
+
+
+@pytest.mark.parametrize("severity", [None, "future"])
+async def test_bad_record_isolated_and_instance_local_digest(hass, entry, severity):
     repair(hass)
     repair(hass, "invalid")
     registry = ir.async_get(hass)
     registry.issues[("test", "invalid")] = replace(
-        registry.issues[("test", "invalid")], severity=None
+        registry.issues[("test", "invalid")], severity=severity
     )
     result = collect_repairs(hass, entry.unique_id)
     assert result["coverage"] == "partial" and result["total"] is None
