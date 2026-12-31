@@ -40,6 +40,7 @@ from .const import (
     CONF_HEALTH_ENABLED,
     CONF_HEALTH_ENTITIES,
     CONF_HEALTH_NAMES,
+    CONF_HEALTH_REPAIR_TEXTS,
     CONF_HEALTH_SECTIONS,
     CONF_INSTANCE_ID,
     CONF_MONITORING_ENABLED,
@@ -215,6 +216,12 @@ class AgentOptionsFlow(OptionsFlowWithReload):
                     probatio.Required(
                         CONF_HEALTH_NAMES,
                         default=self.config_entry.options.get(CONF_HEALTH_NAMES, False),
+                    ): bool,
+                    probatio.Required(
+                        CONF_HEALTH_REPAIR_TEXTS,
+                        default=self.config_entry.options.get(
+                            CONF_HEALTH_REPAIR_TEXTS, False
+                        ),
                     ): bool,
                     probatio.Required(
                         CONF_EXPORT_METRICS,

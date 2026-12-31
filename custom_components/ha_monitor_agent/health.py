@@ -24,6 +24,7 @@ from .const import (
     CONF_HEALTH_ENABLED,
     CONF_HEALTH_ENTITIES,
     CONF_HEALTH_NAMES,
+    CONF_HEALTH_REPAIR_TEXTS,
     CONF_HEALTH_SECTIONS,
     CONF_INSTANCE_ID,
     HEALTH_INTERVAL,
@@ -40,6 +41,7 @@ from .health_collectors import (
 )
 from .health_history import BackupHistory
 from .monitoring import FrozenSnapshot, MonitoringUploader
+from .repair_texts import async_load_repair_translations
 
 if TYPE_CHECKING:
     from . import AgentConfigEntry
@@ -69,6 +71,13 @@ def fit_report(
         )
 
     current = size()
+    # Optional texts go first: a finding without text is still a finding.
+    for item in reversed(exported["repairs"]["items"]):
+        if current <= max_bytes:
+            break
+        if item.get("description") is not None:
+            item["description"] = None
+            current = size()
     # Drop the lexically last retained entity first, then entries, then repairs.
     for section in ("unavailable_entities", "config_entries", "repairs"):
         collection = exported[section]
@@ -231,9 +240,20 @@ class HealthCoordinator:
             if self.entry.options.get(CONF_HEALTH_ALL_ENTITIES, False)
             else "selected"
         )
+        # None means not approved; a failed lookup only leaves the texts empty.
+        repair_translations: dict[str, str] | None = None
+        if "repairs" in sections and self.entry.options.get(
+            CONF_HEALTH_REPAIR_TEXTS, False
+        ):
+            try:
+                repair_translations = await async_load_repair_translations(self.hass)
+            except Exception:
+                repair_translations = {}
         report: dict[str, Any] = {"report_id": str(uuid4())}
         collectors = {
-            "repairs": lambda: collect_repairs(self.hass, instance),
+            "repairs": lambda: collect_repairs(
+                self.hass, instance, translations=repair_translations
+            ),
             "config_entries": lambda: collect_config_entries(
                 self.hass, instance, include_names=include_names
             ),

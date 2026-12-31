@@ -15,6 +15,18 @@ def validate_name(value):
     )
 
 
+def validate_description(value):
+    assert value is None or (
+        isinstance(value, str)
+        and 1 <= len(value) <= 1000
+        and "://" not in value
+        and not any(
+            unicodedata.category(char).startswith("C") and char != "\n"
+            for char in value
+        )
+    )
+
+
 def validate_health(payload):
     assert set(payload) == {"schema_version", "instance_id", "sent_at", "report"}
     assert type(payload["schema_version"]) is int and payload["schema_version"] == 1
@@ -75,7 +87,14 @@ def validate_health(payload):
                 assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", key)
                 assert re.fullmatch(r"[a-z][a-z0-9_]{0,63}", item["domain"])
                 if section == "repairs":
-                    assert set(item) == {"key", "domain", "name", "status", "severity"}
+                    assert set(item) - {"description"} == {
+                        "key",
+                        "domain",
+                        "name",
+                        "status",
+                        "severity",
+                    }
+                    validate_description(item.get("description"))
                     assert item["status"] in {"open", "ignored"}
                     assert item["severity"] in {"critical", "error", "warning"}
                 else:
