@@ -97,4 +97,17 @@ async def async_get_config_entry_diagnostics(
                 for key in SECURITY_SECTIONS
             },
         }
+    if sender.connections is not None:
+        connections = sender.connections
+        data = connections.data
+        # Counts only: destinations stay out of support files.
+        result["connections"] = {
+            "enabled": connections.uploader.enabled,
+            "status": connections.uploader.status,
+            "last_error": connections.uploader.last_error,
+            "last_upload": connections.uploader.last_upload,
+            "last_observed_at": data["observed_at"] if data else None,
+            "coverage": data["coverage"] if data else "unknown",
+            "destinations": len(data["items"]) if data else None,
+        }
     return result

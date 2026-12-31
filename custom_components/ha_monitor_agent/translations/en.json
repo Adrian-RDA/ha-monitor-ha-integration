@@ -65,14 +65,16 @@
           "health_names": "Transmit reviewed integration, entity and device names",
           "health_repair_texts": "Transmit repair titles and descriptions",
           "security_sections": "Security sections to collect and transmit",
-          "security_names": "Transmit user and token names"
+          "security_names": "Transmit user and token names",
+          "connections_enabled": "Observe and transmit outgoing internet connections"
         },
         "data_description": {
           "health_devices": "Includes stable local device IDs for reported entities. No hardware identifiers or device-outage assertion. Device names also require name approval.",
           "health_names": "Off by default. Approves config-entry titles and entity/device registry names. Labels can contain private details: review them and remove credentials before enabling. No HA state attributes; repair text needs separate approval.",
           "health_repair_texts": "Off by default. Transmits the text of open repairs in Home Assistant's system language. It can contain names of entities, automations, dashboards or backup locations. Link targets and web addresses are removed. Requires an HA Monitor server that accepts repair descriptions; an older server rejects the whole Health report.",
           "security_sections": "No section is approved by default. Every selected section is transmitted every five minutes. Failed logins, IP bans and tokens include IP addresses with times. Tokens themselves, headers, request contents and requested addresses never leave Home Assistant. Requires an HA Monitor server with Security v1.",
-          "security_names": "Off by default. Without this approval, users and long-lived tokens appear only with a pseudonymous identifier."
+          "security_names": "Off by default. Without this approval, users and long-lived tokens appear only with a pseudonymous identifier.",
+          "connections_enabled": "Off by default. Every five minutes, sends destination address, hostname, port, count, time and the responsible integration of each internet connection made by Home Assistant Core. Destinations in the local network, URLs, headers and contents are never recorded. Hostnames can contain account identifiers. Uses a Python audit hook; after switching off, it stays loaded without function until the next restart. Requires an HA Monitor server with Connections v1."
         }
       }
     }
@@ -153,6 +155,10 @@
     "security_blocked": {
       "title": "HA Monitor: Security report uploads stopped",
       "description": "The receiver rejected Security v1 ({reason}). HTTP 404 means that the server does not support Security v1 yet. Update the server or correct the configuration, then reload the integration. Heartbeats, monitoring and Health continue independently."
+    },
+    "connections_blocked": {
+      "title": "HA Monitor: connection report upload stopped",
+      "description": "The receiver rejected Connections v1 ({reason}). HTTP 404 means that the server does not support Connections v1 yet. Update the server or correct the configuration, then reload the integration. All other uploads continue independently."
     }
   },
   "selector": {

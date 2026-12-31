@@ -1,6 +1,6 @@
 # Home Assistant Custom Integration – Snapshot v2 architecture
 
-Snapshot v2 implemented in **0.3.2**, independent Health v1 added in **0.4.0**, opt-in Security v1 in **0.6.0** ([SECURITY_COLLECTION.md](SECURITY_COLLECTION.md)). [PROTOCOL.md](PROTOCOL.md) is the authoritative Laravel contract; [README](../README.md) covers installation and operation. Work is limited to this repository.
+Snapshot v2 implemented in **0.3.2**, independent Health v1 added in **0.4.0**, opt-in Security v1 in **0.6.0** ([SECURITY_COLLECTION.md](SECURITY_COLLECTION.md)), opt-in Connections v1 in **0.7.0** ([CONNECTION_COLLECTION.md](CONNECTION_COLLECTION.md)). [PROTOCOL.md](PROTOCOL.md) is the authoritative Laravel contract; [README](../README.md) covers installation and operation. Work is limited to this repository.
 
 ## Local collection and export scope
 

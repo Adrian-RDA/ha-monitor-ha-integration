@@ -648,3 +648,48 @@ Web reads use existing `instances.view` and instance ACLs; hidden instances rema
 - `key` and `user` are 64 lowercase hexadecimal characters, unique within their section, derived per installation. `name` is null without separate approval.
 - Tokens, signing keys, headers, request bodies, requested addresses and user agents are not part of the contract and must never be sent.
 - Response: `{"accepted": 1, "duplicates": 0, "received_at": "..."}`. A repeat of the current `report_id` returns `accepted: 0, duplicates: 1`. An older observation adds failed logins but does not replace the current state.
+
+## Connections report v1 (Sprint 7b)
+
+`POST /api/v1/agents/connections`, sent by integration 0.7.0 and later. Transport, bearer credential, HTTPS and JSON rules match Security v1. The endpoint has its own budgets: 262,144 bytes, 30 requests/minute per source IP and six per instance. All other contracts are unchanged.
+
+```json
+{
+    "schema_version": 1,
+    "instance_id": "8d6bbf0e-35c4-4c0f-9e53-0f3a3f3f8a11",
+    "sent_at": "2026-12-31T12:00:01+00:00",
+    "report": {
+        "report_id": "0b6f8f0e-7c8e-4a53-a5d6-7d0a5c1e2f33",
+        "observed_at": "2026-12-31T12:00:00+00:00",
+        "observing_since": "2026-12-31T08:00:00+00:00",
+        "coverage": "complete",
+        "total": 1,
+        "items": [
+            {
+                "host": "api.example.com",
+                "port": 443,
+                "integration": "example",
+                "addresses": ["1.1.1.1"],
+                "first_seen": "2026-12-31T10:12:00+00:00",
+                "last_seen": "2026-12-31T11:58:00+00:00",
+                "open": 1,
+                "hours": [
+                    {
+                        "hour": "2026-12-31T11:00:00+00:00",
+                        "count": 12
+                    }
+                ]
+            }
+        ]
+    }
+}
+```
+
+- All fields shown are required; unknown fields are rejected. Timestamps follow Security v1. `first_seen` ≤ `last_seen` ≤ `observed_at`.
+- `coverage`: `complete`, `partial` or `unavailable`. `complete` requires `total` to equal the number of items. `unavailable` requires empty `items` and null `total` and `observing_since`.
+- At most 500 items, unique by target (`host`, or the address if `host` is null), `port` and `integration`.
+- `host` is a lowercase DNS name without trailing dot, or null. `addresses` holds one to eight globally reachable addresses, most recent first; exactly one if `host` is null. `integration` is an HA domain or null when it could not be determined.
+- `open` counts open sockets at `observed_at`; null if they could not be read.
+- `hours`: at most 24 full UTC hours, not after `observed_at` and at most 48 hours old. Reports repeat the agent's six-hour window. The server keeps the highest count per hour, so repeated and late reports never count twice.
+- URLs, paths, query strings, headers, contents and local destinations are not part of the contract and must never be sent.
+- Response as in Security v1. An older observation adds hours but does not replace the current state.

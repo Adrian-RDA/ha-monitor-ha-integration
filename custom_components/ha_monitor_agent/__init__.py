@@ -7,6 +7,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .client import AgentClient
+from .connections import ConnectionsCoordinator
 from .const import CONF_SERVER_URL, DOMAIN
 from .health import HealthCoordinator
 from .health_history import backup_history_store
@@ -36,6 +37,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> boo
         AgentClient(async_get_clientsession(hass), entry.data[CONF_SERVER_URL]),
     )
     entry.runtime_data = sender
+    # First, so that connections made during the remaining setup are observed too.
+    sender.connections = ConnectionsCoordinator(hass, entry, sender)
+    sender.connections.async_start()
     sender.monitoring = MonitoringCoordinator(hass, entry, sender)
     sender.health = HealthCoordinator(hass, entry, sender)
     sender.health.async_start()
@@ -70,5 +74,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> No
     ir.async_delete_issue(hass, DOMAIN, f"monitoring_blocked_{entry.entry_id}")
     ir.async_delete_issue(hass, DOMAIN, f"health_blocked_{entry.entry_id}")
     ir.async_delete_issue(hass, DOMAIN, f"security_blocked_{entry.entry_id}")
+    ir.async_delete_issue(hass, DOMAIN, f"connections_blocked_{entry.entry_id}")
     ir.async_delete_issue(hass, DOMAIN, f"update_export_incomplete_{entry.entry_id}")
     await backup_history_store(hass, entry.entry_id).async_remove()

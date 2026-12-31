@@ -43,6 +43,7 @@ from .const import (
 
 if TYPE_CHECKING:
     from . import AgentConfigEntry
+    from .connections import ConnectionsCoordinator
     from .health import HealthCoordinator
     from .monitoring import MonitoringCoordinator
     from .security import SecurityCoordinator
@@ -77,6 +78,7 @@ class HeartbeatSender:
         self.monitoring: MonitoringCoordinator | None = None
         self.health: HealthCoordinator | None = None
         self.security: SecurityCoordinator | None = None
+        self.connections: ConnectionsCoordinator | None = None
 
     @property
     def pending_events(self) -> int:
@@ -126,6 +128,8 @@ class HeartbeatSender:
             await self.health.async_stop()
         if self.security is not None:
             await self.security.async_stop()
+        if self.connections is not None:
+            await self.connections.async_stop()
         self.next_attempt = None
         if self._task is not None:
             self._task.cancel()

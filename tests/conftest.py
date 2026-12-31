@@ -19,6 +19,7 @@ import trustme
 
 from custom_components.ha_monitor_agent.const import DOMAIN
 
+from .connections_backend import validate_connections
 from .health_backend import validate_health
 from .security_backend import validate_security
 
@@ -183,6 +184,9 @@ class LaravelBackend:
         self.security_requests = []
         self.security_responses = deque()
         self.security_started = asyncio.Event()
+        self.connections_requests = []
+        self.connections_responses = deque()
+        self.connections_started = asyncio.Event()
         self.limits = {
             "heartbeat_interval_seconds": 60,
             "max_batch_events": 100,
@@ -492,6 +496,26 @@ class LaravelBackend:
             }
         )
 
+    async def connections(self, request):
+        raw = await request.read()
+        payload = await request.json()
+        self.connections_requests.append((payload, dict(request.headers), len(raw)))
+        self.connections_started.set()
+        assert request.secure and request.content_type == "application/json"
+        assert len(raw) <= 262144
+        assert request.headers["Authorization"] == f"Bearer {self.token}"
+        assert payload["instance_id"] == self.instance_id
+        validate_connections(payload)
+        if self.connections_responses:
+            return web.json_response({}, status=self.connections_responses.popleft())
+        return web.json_response(
+            {
+                "accepted": 1,
+                "duplicates": 0,
+                "received_at": dt_util.utcnow().isoformat(),
+            }
+        )
+
 
 @pytest.fixture
 async def backend(hass, socket_enabled):
@@ -510,6 +534,7 @@ async def backend(hass, socket_enabled):
     app.router.add_post("/api/v2/agents/monitoring", backend.monitoring)
     app.router.add_post("/api/v1/agents/health", backend.health)
     app.router.add_post("/api/v1/agents/security", backend.security)
+    app.router.add_post("/api/v1/agents/connections", backend.connections)
     server = TestServer(app, scheme="https")
     await server.start_server(ssl=server_context)
     backend.url = str(server.make_url("/")).rstrip("/")
