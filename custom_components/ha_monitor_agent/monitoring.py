@@ -51,6 +51,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+# Keeps the repair readable; the remaining sources are only counted.
+MAX_ISSUE_SOURCES = 10
+
 
 class MonitoringCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Collect even with no enabled entities, disabled uploads or a broken server."""
@@ -194,6 +197,22 @@ class MonitoringCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _async_update_export_issue(self) -> None:
         """Make real export limitations visible without logging source metadata."""
         summary = self.update_summary()
+        placeholders = {
+            "omitted": str(summary["not_exported"]),
+            "reason": ", ".join(sorted(summary["protocol_issues"]))
+            or "selected_sources_only",
+        }
+        translation_key = "update_export_incomplete"
+        if not summary["not_exported"] and set(summary["protocol_issues"]) == {
+            "source_unavailable"
+        }:
+            # Offline devices are not a configuration problem: name them instead.
+            sources = self.export_update_inventory.unavailable_sources
+            shown = ", ".join(sources[:MAX_ISSUE_SOURCES])
+            if len(sources) > MAX_ISSUE_SOURCES:
+                shown += f" (+{len(sources) - MAX_ISSUE_SOURCES})"
+            translation_key = "update_sources_unavailable"
+            placeholders = {"count": str(len(sources)), "sources": shown}
         if self.uploader.enabled and (
             summary["not_exported"] or summary["protocol_issues"]
         ):
@@ -203,12 +222,8 @@ class MonitoringCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.update_export_issue_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
-                translation_key="update_export_incomplete",
-                translation_placeholders={
-                    "omitted": str(summary["not_exported"]),
-                    "reason": ", ".join(sorted(summary["protocol_issues"]))
-                    or "selected_sources_only",
-                },
+                translation_key=translation_key,
+                translation_placeholders=placeholders,
             )
         else:
             ir.async_delete_issue(self.hass, DOMAIN, self.update_export_issue_id)

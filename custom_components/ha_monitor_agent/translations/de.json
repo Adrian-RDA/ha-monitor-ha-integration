@@ -138,6 +138,10 @@
       "title": "HA Monitor: Update-Übertragung ist eingeschränkt",
       "description": "Quellen sind durch die Exportauswahl ausgeschlossen oder konnten nicht vollständig erfasst werden. Bekannte angebotene Updates außerhalb der Auswahl: {omitted}. Grund: {reason}. Quellenauswahl und Verfügbarkeit unter Einstellungen → Geräte & Dienste → HA Monitor → Konfigurieren prüfen. Snapshot v2 überträgt bekannte Datensätze als Teil-Erfassung; die Update-Anzahl ist dann eine Untergrenze. Lokale Erfassung und Heartbeats laufen weiter."
     },
+    "update_sources_unavailable": {
+      "title": "HA Monitor: Update-Quellen nicht erreichbar",
+      "description": "Home Assistant kennt den Update-Stand folgender Quellen derzeit nicht ({count}): {sources}. Meist ist das Gerät ausgeschaltet, im Ruhezustand oder offline. Sobald alle Quellen wieder erreichbar sind, verschwindet dieser Hinweis von selbst. Wird ein Gerät nicht mehr verwendet, das Gerät entfernen oder seine Update-Entität deaktivieren. Alle übrigen Updates werden weiter übertragen; die Update-Anzahl ist bis dahin eine Untergrenze."
+    },
     "health_blocked": {
       "title": "Übertragung der Health-Berichte gestoppt",
       "description": "Der Empfänger hat Health v1 abgewiesen ({reason}). Empfänger oder Konfiguration korrigieren und die Integration neu laden. Heartbeats und Monitoring-Snapshots laufen unabhängig weiter."

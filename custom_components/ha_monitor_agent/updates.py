@@ -109,6 +109,20 @@ class UpdateInventory:
         return tuple(record for record in self.records if record.offered)
 
     @property
+    def unavailable_sources(self) -> tuple[str, ...]:
+        """Local display names of sources whose update state is currently unreadable."""
+        return tuple(
+            sorted(
+                (
+                    record.name or record.entity_id
+                    for record in self.records
+                    if record.availability in {"unknown", "unavailable"}
+                ),
+                key=str.casefold,
+            )
+        )
+
+    @property
     def protocol_issues(self) -> dict[str, int]:
         """Only fixed error codes/counts; safe for diagnostics and entity attributes."""
         reasons = Counter(self.collection_issues)
