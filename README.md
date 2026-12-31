@@ -2,7 +2,7 @@
 
 ![HA Monitor](custom_components/ha_monitor_agent/brand/icon.png)
 
-Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.5.1` (Monitoring Snapshot v2 und System Health v1). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
+Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.6.0` (Monitoring Snapshot v2, System Health v1 und Security v1). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
 
 ## Installation
 
@@ -73,6 +73,20 @@ Reparaturen erscheinen ohne weitere Freigabe nur mit ihrer technischen ID. **Rep
 Quell- und Entitäts-IDs können ebenfalls private Informationen enthalten; nur ausdrücklich freigegebene Bereiche und Entitäten wählen. Keine Logs, Zugangsdaten, HA-Attribute oder Backup-Inhalte verlassen HA. Es entstehen keine neuen lokalen Sensoren oder künstlichen Gesundheitswerte.
 
 Der Bericht enthält höchstens **100 Reparaturen, 256 Config Entries, 1.000 Entitäten und 262.144 Bytes**. Überschreitungen ergeben einen deterministischen Teilbestand mit `coverage: partial` und bekannter Gesamtzahl bzw. null. Ein eigener begrenzter Retry-Puffer und Backoff lassen Heartbeats und Snapshot v2 unabhängig weiterlaufen. Details zu Quellen, Backup-Grenzen, Datenschutz und Tests: [Health-Erfassung](docs/HEALTH_COLLECTION.md).
+
+## Sicherheit (Sprint 7a, ab 0.6.0)
+
+Unter **Konfigurieren → Security-Bereiche zur Erfassung und Übertragung** wird jeder Bereich einzeln freigegeben. Standardmäßig ist keiner ausgewählt; dann wird nichts erfasst und nichts gesendet. Freigegebene Bereiche gehen alle **fünf Minuten** an `/api/v1/agents/security`.
+
+| Bereich | Inhalt | Grenze |
+| --- | --- | --- |
+| Fehlgeschlagene Anmeldungen | Quell-IP, Minute, Art des Zugriffs und Anzahl | Beobachtet ab dem Laden der Integration. Home Assistant meldet auch Anfragen mit abgelaufenem Token als fehlgeschlagen. |
+| IP-Sperren | Adresse und Zeitpunkt der derzeit wirksamen Sperren | Nur bei eingeschalteter IP-Sperre in Home Assistant |
+| Langlebige Tokens | Alter, Ablauf, letzte Nutzung mit IP | Letzte Nutzung **ab Home Assistant 2026.12**; ältere Versionen erfassen sie nicht |
+| Benutzer | Administrator, aktiv, nur lokal, MFA eingerichtet | Ohne Systembenutzer von Home Assistant |
+| Einstellungen | Ergebnis fester Prüfungen (bestanden, nicht bestanden, unbekannt) | Keine Adressen, Netze oder Werte |
+
+Benutzer und Tokens erscheinen mit einer pseudonymen Kennung; Namen erfordern zusätzlich **Benutzer- und Tokennamen übertragen**. Tokens, Signaturschlüssel, Header, Request-Inhalte, aufgerufene Adressen und User-Agents werden nie übertragen. **Zuerst den HA-Monitor-Server aktualisieren:** Ein älterer Server antwortet mit HTTP 404; dann stoppt nur diese Übertragung. Details: [Security-Erfassung](docs/SECURITY_COLLECTION.md).
 
 ## Verbindungsfehler und Grenzen
 

@@ -583,3 +583,68 @@ Recommended collection: every **five minutes**, coalescing changes when useful, 
 A report older than **600 seconds** is stale independently of the heartbeat's 180-second contact window. Cockpit current-problem/maintenance counts require both fresh Health data and an online heartbeat. Otherwise show last-known findings neutrally. Missing reports stay neutral. Current critical/error repairs, failed entries, unavailable entities and failed backups are **observations**, not a synthetic score or a declaration that HA/devices are offline. Warning repairs/transitional entries/no backup attempt are maintenance; collection gaps/selected scope remain separate uncertainty. Counts can overlap in cause and must not be treated as distinct incidents.
 
 Web reads use existing `instances.view` and instance ACLs; hidden instances remain 404 on every full/partial reload. Cockpit exposes summaries only, never full records or the internal credential hash. Detail exposes the current bounded report and at most 20 retained historical summaries, with per-section quality and searchable, progressive record lists. Both refresh through the existing ten-second polling. Stable source identities, original states/severities, observation/receipt times, retained reports and explicit coverage allow future alarm rules to distinguish observed, missing and resolved evidence; no alert delivery, inferred resolution event or new user permission is introduced here.
+
+## Security report v1 (Sprint 7a)
+
+`POST /api/v1/agents/security`, sent by integration 0.6.0 and later. Transport, bearer credential, HTTPS and JSON rules match Health v1. The endpoint has its own budgets: 262,144 bytes, 30 requests/minute per source IP and six per instance. Pairing, heartbeat, Monitoring and Health contracts are unchanged.
+
+```json
+{
+    "schema_version": 1,
+    "instance_id": "8d6bbf0e-35c4-4c0f-9e53-0f3a3f3f8a11",
+    "sent_at": "2026-12-31T12:00:01+00:00",
+    "report": {
+        "report_id": "0b6f8f0e-7c8e-4a53-a5d6-7d0a5c1e2f33",
+        "observed_at": "2026-12-31T12:00:00+00:00",
+        "failed_logins": {
+            "coverage": "complete",
+            "observing_since": "2026-12-31T08:00:00+00:00",
+            "total": 1,
+            "items": [
+                { "minute": "2026-12-31T11:58:00+00:00", "source": "192.0.2.10", "kind": "login", "count": 3 }
+            ]
+        },
+        "ip_bans": {
+            "coverage": "complete",
+            "total": 1,
+            "items": [{ "address": "192.0.2.10", "banned_at": "2026-12-31T11:58:20+00:00" }]
+        },
+        "tokens": {
+            "coverage": "complete",
+            "usage_tracking": true,
+            "total": 1,
+            "items": [
+                {
+                    "key": "<64 hex>", "name": null, "user": "<64 hex>",
+                    "created_at": "2026-01-01T00:00:00+00:00", "expires_at": "2035-12-30T00:00:00+00:00",
+                    "last_used_at": "2026-12-31T11:00:00+00:00", "last_used_ip": "192.0.2.20"
+                }
+            ]
+        },
+        "users": {
+            "coverage": "complete",
+            "total": 1,
+            "items": [
+                {
+                    "key": "<64 hex>", "name": null, "owner": true, "admin": true, "active": true,
+                    "local_only": false, "password_login": true, "mfa": false
+                }
+            ]
+        },
+        "configuration": {
+            "coverage": "complete",
+            "items": [{ "code": "ip_ban", "status": "fail" }]
+        }
+    }
+}
+```
+
+- All fields shown are required; unknown fields are rejected. Timestamps are RFC 3339 with an offset, `observed_at` is at most 24 hours old and not after `sent_at`. Times inside sections must not be after `observed_at`, except `expires_at`.
+- `coverage`: `complete`, `partial`, `unavailable` (approved but not readable) or `unsupported` (not approved). The last two require empty `items` and null `total`. `complete` requires `total` to equal the number of items. `observing_since` is null exactly for the last two.
+- Limits: 1,000 `failed_logins`, 500 `ip_bans`, 250 `tokens`, 250 `users`.
+- `failed_logins`: one record per UTC minute, source IP and `kind` (`login`, `token`, `websocket`, `api`, `other`). Reports repeat the agent's 23-hour window. The server keeps the highest count per record, so repeated and late reports never count twice.
+- `tokens.usage_tracking` is false when HA does not record use of long-lived tokens (before 2026.12); `last_used_at` and `last_used_ip` are then null. `last_used_ip` requires `last_used_at`.
+- `configuration.items`: `code` is one of `ip_ban`, `trusted_networks`, `trusted_networks_bypass`, `trusted_networks_scope`, `trusted_proxies_scope`, `external_url_tls`, `debugger`; `status` is `pass`, `fail` or `unknown`. Severity and text are assigned by the server.
+- `key` and `user` are 64 lowercase hexadecimal characters, unique within their section, derived per installation. `name` is null without separate approval.
+- Tokens, signing keys, headers, request bodies, requested addresses and user agents are not part of the contract and must never be sent.
+- Response: `{"accepted": 1, "duplicates": 0, "received_at": "..."}`. A repeat of the current `report_id` returns `accepted: 0, duplicates: 1`. An older observation adds failed logins but does not replace the current state.

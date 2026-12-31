@@ -20,6 +20,7 @@ import trustme
 from custom_components.ha_monitor_agent.const import DOMAIN
 
 from .health_backend import validate_health
+from .security_backend import validate_security
 
 
 def validate_updates_v2(updates):
@@ -179,6 +180,9 @@ class LaravelBackend:
         self.health_commit_then_fail = False
         self.health_gate = None
         self.health_started = asyncio.Event()
+        self.security_requests = []
+        self.security_responses = deque()
+        self.security_started = asyncio.Event()
         self.limits = {
             "heartbeat_interval_seconds": 60,
             "max_batch_events": 100,
@@ -468,6 +472,26 @@ class LaravelBackend:
             }
         )
 
+    async def security(self, request):
+        raw = await request.read()
+        payload = await request.json()
+        self.security_requests.append((payload, dict(request.headers), len(raw)))
+        self.security_started.set()
+        assert request.secure and request.content_type == "application/json"
+        assert len(raw) <= 262144
+        assert request.headers["Authorization"] == f"Bearer {self.token}"
+        assert payload["instance_id"] == self.instance_id
+        validate_security(payload)
+        if self.security_responses:
+            return web.json_response({}, status=self.security_responses.popleft())
+        return web.json_response(
+            {
+                "accepted": 1,
+                "duplicates": 0,
+                "received_at": dt_util.utcnow().isoformat(),
+            }
+        )
+
 
 @pytest.fixture
 async def backend(hass, socket_enabled):
@@ -485,6 +509,7 @@ async def backend(hass, socket_enabled):
     app.router.add_post("/api/v1/agents/monitoring", backend.monitoring)
     app.router.add_post("/api/v2/agents/monitoring", backend.monitoring)
     app.router.add_post("/api/v1/agents/health", backend.health)
+    app.router.add_post("/api/v1/agents/security", backend.security)
     server = TestServer(app, scheme="https")
     await server.start_server(ssl=server_context)
     backend.url = str(server.make_url("/")).rstrip("/")

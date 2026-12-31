@@ -93,6 +93,7 @@ class HealthUploader(MonitoringUploader):
     """Reuse the verified worker mechanics with separate state, quota and endpoint."""
 
     issue_translation_key = "health_blocked"
+    fit = staticmethod(fit_report)
 
     def __init__(self, hass, entry, heartbeat) -> None:
         super().__init__(hass, entry, heartbeat)
@@ -114,7 +115,7 @@ class HealthUploader(MonitoringUploader):
             return
         self._pending = self._valid(self._pending, dt_util.utcnow())
         exported = await self.hass.async_add_executor_job(
-            fit_report, report, self.entry.data[CONF_INSTANCE_ID], self.max_body_bytes
+            self.fit, report, self.entry.data[CONF_INSTANCE_ID], self.max_body_bytes
         )
         await self._async_queue(exported)
 

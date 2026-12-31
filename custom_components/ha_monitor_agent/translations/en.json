@@ -63,12 +63,16 @@
           "health_entities": "Unavailable entity export selection",
           "health_devices": "Associate entities with local device IDs (for device ignores)",
           "health_names": "Transmit reviewed integration, entity and device names",
-          "health_repair_texts": "Transmit repair titles and descriptions"
+          "health_repair_texts": "Transmit repair titles and descriptions",
+          "security_sections": "Security sections to collect and transmit",
+          "security_names": "Transmit user and token names"
         },
         "data_description": {
           "health_devices": "Includes stable local device IDs for reported entities. No hardware identifiers or device-outage assertion. Device names also require name approval.",
           "health_names": "Off by default. Approves config-entry titles and entity/device registry names. Labels can contain private details: review them and remove credentials before enabling. No HA state attributes; repair text needs separate approval.",
-          "health_repair_texts": "Off by default. Transmits the text of open repairs in Home Assistant's system language. It can contain names of entities, automations, dashboards or backup locations. Link targets and web addresses are removed. Requires an HA Monitor server that accepts repair descriptions; an older server rejects the whole Health report."
+          "health_repair_texts": "Off by default. Transmits the text of open repairs in Home Assistant's system language. It can contain names of entities, automations, dashboards or backup locations. Link targets and web addresses are removed. Requires an HA Monitor server that accepts repair descriptions; an older server rejects the whole Health report.",
+          "security_sections": "No section is approved by default. Every selected section is transmitted every five minutes. Failed logins, IP bans and tokens include IP addresses with times. Tokens themselves, headers, request contents and requested addresses never leave Home Assistant. Requires an HA Monitor server with Security v1.",
+          "security_names": "Off by default. Without this approval, users and long-lived tokens appear only with a pseudonymous identifier."
         }
       }
     }
@@ -145,6 +149,10 @@
     "health_blocked": {
       "title": "Health report transmission stopped",
       "description": "The receiver rejected Health v1 transmission ({reason}). Correct the receiver or configuration and reload the integration. Heartbeats and monitoring snapshots run independently."
+    },
+    "security_blocked": {
+      "title": "HA Monitor: Security report uploads stopped",
+      "description": "The receiver rejected Security v1 ({reason}). HTTP 404 means that the server does not support Security v1 yet. Update the server or correct the configuration, then reload the integration. Heartbeats, monitoring and Health continue independently."
     }
   },
   "selector": {
@@ -161,6 +169,15 @@
         "config_entries": "Integration problems",
         "unavailable_entities": "Unavailable entities",
         "backup": "Native backup status"
+      }
+    },
+    "security_sections": {
+      "options": {
+        "failed_logins": "Failed logins with source IP",
+        "ip_bans": "IP bans",
+        "tokens": "Long-lived tokens: age and last use",
+        "users": "Users and MFA status",
+        "configuration": "Security-relevant settings"
       }
     }
   }

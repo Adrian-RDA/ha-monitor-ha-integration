@@ -45,12 +45,15 @@ from .const import (
     CONF_INSTANCE_ID,
     CONF_MONITORING_ENABLED,
     CONF_PAIRING_CODE,
+    CONF_SECURITY_NAMES,
+    CONF_SECURITY_SECTIONS,
     CONF_SERVER_URL,
     CONF_SYSTEM_UPDATES,
     CONF_UPDATE_ENTITIES,
     DOMAIN,
     HEALTH_SECTIONS,
     METRIC_KEYS,
+    SECURITY_SECTIONS,
 )
 
 
@@ -221,6 +224,24 @@ class AgentOptionsFlow(OptionsFlowWithReload):
                         CONF_HEALTH_REPAIR_TEXTS,
                         default=self.config_entry.options.get(
                             CONF_HEALTH_REPAIR_TEXTS, False
+                        ),
+                    ): bool,
+                    probatio.Required(
+                        CONF_SECURITY_SECTIONS,
+                        default=self.config_entry.options.get(
+                            CONF_SECURITY_SECTIONS, []
+                        ),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(SECURITY_SECTIONS),
+                            multiple=True,
+                            translation_key="security_sections",
+                        )
+                    ),
+                    probatio.Required(
+                        CONF_SECURITY_NAMES,
+                        default=self.config_entry.options.get(
+                            CONF_SECURITY_NAMES, False
                         ),
                     ): bool,
                     probatio.Required(

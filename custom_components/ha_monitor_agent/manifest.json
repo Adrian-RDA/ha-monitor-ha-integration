@@ -4,6 +4,7 @@
   "after_dependencies": [
     "backup",
     "hassio",
+    "http",
     "update"
   ],
   "codeowners": [
@@ -17,5 +18,5 @@
   "requirements": [
     "psutil>=7.2.2"
   ],
-  "version": "0.5.1"
+  "version": "0.6.0"
 }
