@@ -31,6 +31,7 @@ from .client import (
     normalize_server_url,
 )
 from .const import (
+    CONF_CONNECTIONS_ENABLED,
     CONF_DISCOVER_UPDATES,
     CONF_ENABLED,
     CONF_EXPORT_ALL_UPDATES,
@@ -242,6 +243,12 @@ class AgentOptionsFlow(OptionsFlowWithReload):
                         CONF_SECURITY_NAMES,
                         default=self.config_entry.options.get(
                             CONF_SECURITY_NAMES, False
+                        ),
+                    ): bool,
+                    probatio.Required(
+                        CONF_CONNECTIONS_ENABLED,
+                        default=self.config_entry.options.get(
+                            CONF_CONNECTIONS_ENABLED, False
                         ),
                     ): bool,
                     probatio.Required(
