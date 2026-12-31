@@ -8,13 +8,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
-from aiohttp import web
+from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util.network import ip_network
 import pytest
+import trustme
 
 from custom_components.ha_monitor_agent.const import DOMAIN
 from custom_components.ha_monitor_agent.diagnostics import (
@@ -191,16 +192,14 @@ def relay(backend):
     return relay
 
 
-async def start(hass, backend, entry):
+async def start(hass, backend, entry, relay_session=None):
     hass.config_entries.async_update_entry(entry, options={"remote_access": True})
     real = backend.session
 
     def create(_hass, **kwargs):
         # The relay stand-in uses the private test CA, the local site plain HTTP.
         if "middlewares" in kwargs:
-            return real
-        from aiohttp import ClientSession
-
+            return relay_session or real
         session = ClientSession(**kwargs)
         entry.async_on_unload(session.detach)
         sessions.append(session)
@@ -374,3 +373,45 @@ async def test_reconnects_after_a_lost_connection(remote, relay):
         await relay.mux._ws.close()
         await asyncio.wait_for(relay.connected.wait(), 3)
     assert relay.connections == 2
+
+
+async def test_relay_with_its_own_certificate(hass, backend, entry, http, relay):
+    backend.remote_offer["relay_ca"] = backend.ca_pem
+    # This session knows public authorities only, like the one of Home Assistant.
+    async with ClientSession() as session:
+        remote = await start(hass, backend, entry, session)
+        # The relay sees the connection slightly before the agent does.
+        for _ in range(100):
+            if remote.status == "connected":
+                break
+            await asyncio.sleep(0.02)
+        assert (remote.status, relay.connections) == ("connected", 1)
+        await remote.async_stop()
+        await remote._local.close()
+
+
+@pytest.mark.parametrize(
+    ("authority", "error"),
+    [
+        (None, "relay_unreachable"),
+        (trustme.CA().cert_pem.bytes().decode(), "relay_unreachable"),
+        ("broken", "invalid_response"),
+        (1, "invalid_response"),
+    ],
+)
+async def test_unverified_relay_is_refused(
+    hass, backend, entry, http, relay, authority, error
+):
+    backend.expected_tls_rejections = 1
+    if authority is not None:
+        backend.remote_offer["relay_ca"] = authority
+    async with ClientSession() as session:
+        remote = await start(hass, backend, entry, session)
+        for _ in range(100):
+            if remote.last_error:
+                break
+            await asyncio.sleep(0.02)
+        assert (remote.last_error, relay.connections) == (error, 0)
+        await remote.async_stop()
+        await remote._local.close()
+    backend.expected_tls_rejections = 0

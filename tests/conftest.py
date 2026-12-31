@@ -553,6 +553,7 @@ async def backend(hass, socket_enabled):
     """TLS is fully verified against a private CA created for each test only."""
     backend = LaravelBackend()
     ca = trustme.CA()
+    backend.ca_pem = ca.cert_pem.bytes().decode()
     cert = ca.issue_cert("127.0.0.1")
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     cert.configure_cert(server_context)
