@@ -717,6 +717,8 @@ Response, or HTTP 404 if the server does not offer remote access for this instan
 }
 ```
 
+`relay_ca` is optional: a PEM certificate for a relay with its own certificate, understood by integration 0.8.1 and later. The agent then trusts only this authority for the relay and still checks validity and address. Without it, the usual public authorities apply.
+
 ### Tickets
 
 `base64url(claims) "." base64url(signature)` without padding. The Ed25519 signature covers `ha-monitor-remote-v1.` followed by the encoded claims. Times are Unix seconds. Only the monitor can sign; relay and agent verify.

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from ipaddress import ip_address
 import logging
 import random
+import ssl
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -93,6 +94,18 @@ async def _reject_redirects(
         response.close()
         raise ClientError("redirect")
     return response
+
+
+def _trust(authority: str | None) -> ssl.SSLContext | bool:
+    """Verify the relay against the authority named by the monitor, or as usual."""
+    if authority is None:
+        return True
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        context.load_verify_locations(cadata=authority)
+    except (ssl.SSLError, ValueError) as err:  # fmt: skip
+        raise ProtocolError("invalid_response") from err
+    return context
 
 
 @dataclass
@@ -265,6 +278,7 @@ class RemoteAccess:
                 },
                 heartbeat=30,
                 max_msg_size=MAX_MESSAGE_BYTES,
+                ssl=_trust(offer.relay_ca),
                 timeout=ClientWSTimeout(ws_close=5),
             )
         self._offer = offer

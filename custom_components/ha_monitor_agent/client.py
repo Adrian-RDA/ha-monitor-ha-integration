@@ -152,6 +152,7 @@ class RemoteOffer:
     relay_url: str
     public_key: str
     agent_ticket: str = field(repr=False)
+    relay_ca: str | None = field(default=None, repr=False)
 
 
 def encode_payload(payload: dict[str, Any]) -> bytes:
@@ -248,15 +249,17 @@ class AgentClient:
         url, key, ticket = (
             data.get(name) for name in ("relay_url", "public_key", "agent_ticket")
         )
+        authority = data.get("relay_ca")
         if (
             type(data.get("schema_version")) is not int
             or data["schema_version"] != SCHEMA_VERSION
             or not all(isinstance(value, str) for value in (url, key, ticket))
             or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", key)
             or not re.fullmatch(r"[A-Za-z0-9_.-]{1,4096}", ticket)
+            or not (authority is None or isinstance(authority, str))
         ):
             raise ProtocolError("invalid_response")
-        return RemoteOffer(normalize_server_url(url), key, ticket)
+        return RemoteOffer(normalize_server_url(url), key, ticket, authority)
 
     async def _async_acknowledge(
         self,

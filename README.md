@@ -2,7 +2,7 @@
 
 ![HA Monitor](custom_components/ha_monitor_agent/brand/icon.png)
 
-Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.8.0` (Monitoring Snapshot v2, System Health v1, Security v1, Connections v1 und Fernzugriff als Prototyp). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
+Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.8.1` (Monitoring Snapshot v2, System Health v1, Security v1, Connections v1 und Fernzugriff als Prototyp). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
 
 ## Installation
 
