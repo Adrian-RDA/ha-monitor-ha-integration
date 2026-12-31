@@ -203,6 +203,7 @@ async def test_health_options_explicit_consent_and_source_selection(
             "security_sections": ["users", "configuration"],
             "security_names": True,
             "connections_enabled": True,
+            "remote_access": True,
         },
     )
     assert result["type"] == "create_entry"
@@ -216,5 +217,6 @@ async def test_health_options_explicit_consent_and_source_selection(
     assert entry.options["security_sections"] == ["users", "configuration"]
     assert entry.options["security_names"] is True
     assert entry.options["connections_enabled"] is True
+    assert entry.options["remote_access"] is True
     assert entry.options["monitoring_enabled"] is False
     assert dict(entry.data) == original_data

@@ -46,6 +46,7 @@ from .const import (
     CONF_INSTANCE_ID,
     CONF_MONITORING_ENABLED,
     CONF_PAIRING_CODE,
+    CONF_REMOTE_ACCESS,
     CONF_SECURITY_NAMES,
     CONF_SECURITY_SECTIONS,
     CONF_SERVER_URL,
@@ -249,6 +250,12 @@ class AgentOptionsFlow(OptionsFlowWithReload):
                         CONF_CONNECTIONS_ENABLED,
                         default=self.config_entry.options.get(
                             CONF_CONNECTIONS_ENABLED, False
+                        ),
+                    ): bool,
+                    probatio.Required(
+                        CONF_REMOTE_ACCESS,
+                        default=self.config_entry.options.get(
+                            CONF_REMOTE_ACCESS, False
                         ),
                     ): bool,
                     probatio.Required(

@@ -66,7 +66,8 @@
           "health_repair_texts": "Transmit repair titles and descriptions",
           "security_sections": "Security sections to collect and transmit",
           "security_names": "Transmit user and token names",
-          "connections_enabled": "Observe and transmit outgoing internet connections"
+          "connections_enabled": "Observe and transmit outgoing internet connections",
+          "remote_access": "Allow remote access to the web interface through the monitor"
         },
         "data_description": {
           "health_devices": "Includes stable local device IDs for reported entities. No hardware identifiers or device-outage assertion. Device names also require name approval.",
@@ -74,7 +75,8 @@
           "health_repair_texts": "Off by default. Transmits the text of open repairs in Home Assistant's system language. It can contain names of entities, automations, dashboards or backup locations. Link targets and web addresses are removed. Requires an HA Monitor server that accepts repair descriptions; an older server rejects the whole Health report.",
           "security_sections": "No section is approved by default. Every selected section is transmitted every five minutes. Failed logins, IP bans and tokens include IP addresses with times. Tokens themselves, headers, request contents and requested addresses never leave Home Assistant. Requires an HA Monitor server with Security v1.",
           "security_names": "Off by default. Without this approval, users and long-lived tokens appear only with a pseudonymous identifier.",
-          "connections_enabled": "Off by default. Every five minutes, sends destination address, hostname, port, count, time and the responsible integration of each internet connection made by Home Assistant Core. Destinations in the local network, URLs, headers and contents are never recorded. Hostnames can contain account identifiers. Uses a Python audit hook; after switching off, it stays loaded without function until the next restart. Requires an HA Monitor server with Connections v1."
+          "connections_enabled": "Off by default. Every five minutes, sends destination address, hostname, port, count, time and the responsible integration of each internet connection made by Home Assistant Core. Destinations in the local network, URLs, headers and contents are never recorded. Hostnames can contain account identifiers. Uses a Python audit hook; after switching off, it stays loaded without function until the next restart. Requires an HA Monitor server with Connections v1.",
+          "remote_access": "Off by default. Keeps an outbound connection to the relay of the HA Monitor server open. Authorized monitor users can open the web interface of this Home Assistant through it; signing in with a Home Assistant user is still required. The relay decrypts the traffic and could read it, so only trust a relay you operate yourself. Switching this off ends all sessions. Requires 127.0.0.1 as a trusted proxy in Home Assistant's HTTP settings."
         }
       }
     }
@@ -159,6 +161,10 @@
     "connections_blocked": {
       "title": "HA Monitor: connection report upload stopped",
       "description": "The receiver rejected Connections v1 ({reason}). HTTP 404 means that the server does not support Connections v1 yet. Update the server or correct the configuration, then reload the integration. All other uploads continue independently."
+    },
+    "remote_blocked": {
+      "title": "HA Monitor: remote access is not possible",
+      "description": "Remote access is switched on but cannot be established ({reason}). trusted_proxies: enable X-Forwarded-For in Home Assistant's HTTP settings, add 127.0.0.1 as a trusted proxy and restart. trusted_networks: signing in through trusted networks cannot be combined safely with remote access. local_tls: Home Assistant uses its own TLS certificate, which remote access does not support yet. server_host: Home Assistant is not reachable through 127.0.0.1. http_404: the HA Monitor server does not offer remote access. All other transmissions continue independently."
     }
   },
   "selector": {

@@ -1,7 +1,7 @@
 """Constants for HA Monitor's outbound agent."""
 
 DOMAIN = "ha_monitor_agent"
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 CONF_SERVER_URL = "server_url"
 CONF_PAIRING_CODE = "pairing_code"
 CONF_AGENT_TOKEN = "agent_token"
@@ -53,3 +53,5 @@ CONF_CONNECTIONS_ENABLED = "connections_enabled"
 CONNECTIONS_INTERVAL = 300
 CONNECTIONS_PROCESS_INTERVAL = 60
 MAX_CONNECTIONS_BODY_BYTES = 262_144
+
+CONF_REMOTE_ACCESS = "remote_access"

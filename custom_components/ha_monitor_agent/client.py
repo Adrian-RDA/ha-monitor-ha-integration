@@ -145,6 +145,15 @@ class Pairing:
     max_body_bytes: int
 
 
+@dataclass(frozen=True)
+class RemoteOffer:
+    """Where and how the agent may connect for remote access."""
+
+    relay_url: str
+    public_key: str
+    agent_ticket: str = field(repr=False)
+
+
 def encode_payload(payload: dict[str, Any]) -> bytes:
     """Use the exact same encoding for size checks and transport."""
     return json.dumps(
@@ -232,6 +241,22 @@ class AgentClient:
     async def async_connections(self, body: bytes, token: str) -> datetime:
         """Send a complete Connections v1 report with independent endpoint budgets."""
         return await self._async_acknowledge("connections", body, token, 1)
+
+    async def async_remote(self, body: bytes, token: str) -> RemoteOffer:
+        """Ask for the relay address and a short-lived ticket to connect to it."""
+        data = await self._async_post("remote", body, token)
+        url, key, ticket = (
+            data.get(name) for name in ("relay_url", "public_key", "agent_ticket")
+        )
+        if (
+            type(data.get("schema_version")) is not int
+            or data["schema_version"] != SCHEMA_VERSION
+            or not all(isinstance(value, str) for value in (url, key, ticket))
+            or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", key)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,4096}", ticket)
+        ):
+            raise ProtocolError("invalid_response")
+        return RemoteOffer(normalize_server_url(url), key, ticket)
 
     async def _async_acknowledge(
         self,
