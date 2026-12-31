@@ -10,7 +10,7 @@ Never exported: access tokens, refresh tokens, signing keys, local user or token
 
 ## Feasibility: what Home Assistant provides
 
-Checked against the sources of HA **2026.10.4, 2026.11.0 and 2026.12.4**; automated tests run on 2026.11.0.
+Checked against the sources of HA **2026.10.4, 2026.11.0 and 2026.12.4**; automated tests run on 2026.10.4 and 2026.12.4, and weekly on the newest stable and beta release.
 
 | Data | Source | Assessment |
 | --- | --- | --- |

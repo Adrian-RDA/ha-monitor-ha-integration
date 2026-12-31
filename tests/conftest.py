@@ -19,6 +19,7 @@ import trustme
 
 from custom_components.ha_monitor_agent.const import DOMAIN
 
+from . import LEGACY_HARNESS
 from .connections_backend import validate_connections
 from .health_backend import validate_health
 from .security_backend import validate_security
@@ -515,6 +516,20 @@ class LaravelBackend:
                 "received_at": dt_util.utcnow().isoformat(),
             }
         )
+
+
+if LEGACY_HARNESS:
+
+    @pytest.fixture
+    def hass_config_dir(hass_tmp_config_dir):
+        """Keep files such as ip_bans.yaml out of the shared package directory."""
+        return hass_tmp_config_dir
+
+    @pytest.fixture(autouse=True)
+    def load_custom_integration(verify_cleanup, request):
+        """The predecessor only loads custom integrations on request."""
+        if "hass" in request.fixturenames:
+            request.getfixturevalue("enable_custom_integrations")
 
 
 @pytest.fixture

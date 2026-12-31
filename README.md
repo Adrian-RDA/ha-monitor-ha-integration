@@ -139,7 +139,17 @@ python3.14 -m venv .venv
 
 Der zweite Installationsschritt gleicht indirekte Pakete wie `habluetooth` an die Versionen an, die das installierte Home-Assistant-Release selbst festlegt. Ohne ihn installiert pip neuere, mit der Testbibliothek inkompatible Versionen.
 
-Die Tests verwenden echte Home-Assistant-Config-Entries, Flows und Sensorplattformen sowie einen simulierten Laravel-Empfänger über HTTPS mit eigener, ausschließlich in Tests vertrauter CA. OS-Aufrufe und Supervisor-Antworten werden simuliert; getestet werden auch Scope/Nenner, Startup, fehlende Berechtigungen, Registry-Zählregeln, alle vier gemeldeten Updates, sieben Kategorien, vollständige/teilweise Erfassung, 4.096 Quellen, Requests über 64 KiB und das 2-MiB-Limit, feste Retry-Inhalte, 404/409, Coalescing, Uhrkorrektur und parallele Heartbeats bei wartender Erfassung bzw. wartendem Monitoring-HTTP. Sie benötigen keinen echten Laravel-Server. Die offizielle Testbibliothek `pytest-homeassistant` ist auf HA 2026.11.0 festgelegt. CI führt Tests, Ruff, Paketprüfungen sowie die offiziellen hassfest- und HACS-Actions aus.
+Die Tests verwenden echte Home-Assistant-Config-Entries, Flows und Sensorplattformen sowie einen simulierten Laravel-Empfänger über HTTPS mit eigener, ausschließlich in Tests vertrauter CA. OS-Aufrufe und Supervisor-Antworten werden simuliert; getestet werden auch Scope/Nenner, Startup, fehlende Berechtigungen, Registry-Zählregeln, alle vier gemeldeten Updates, sieben Kategorien, vollständige/teilweise Erfassung, 4.096 Quellen, Requests über 64 KiB und das 2-MiB-Limit, feste Retry-Inhalte, 404/409, Coalescing, Uhrkorrektur und parallele Heartbeats bei wartender Erfassung bzw. wartendem Monitoring-HTTP. Sie benötigen keinen echten Laravel-Server. CI führt Tests, Ruff, Paketprüfungen sowie die offiziellen hassfest- und HACS-Actions aus.
+
+Geprüfte Home-Assistant-Versionen:
+
+| Version | Wann | Testbibliothek |
+| --- | --- | --- |
+| 2026.10.4 (Mindestversion) | jeder Push und Pull Request | `pytest-homeassistant-custom-component` 0.13.375 |
+| 2026.12.4 (festgelegt in `pyproject.toml`) | jeder Push und Pull Request | `pytest-homeassistant` 2026.12.4 |
+| neueste stabile Version und neueste Vorabversion | wöchentlich und auf Knopfdruck (**Actions → Validate → Run workflow**) | `pytest-homeassistant` in der jeweiligen Version |
+
+Am 31.12.2026 liefen die Tests zusätzlich mit 2026.11.0 und der Vorabversion 2027.1.0b0. Schlägt nur der wöchentliche Lauf fehl, hat sich Home Assistant geändert, nicht die Integration. Beim Anheben der festgelegten Version in `pyproject.toml` auch `aiohasupervisor` auf die Version setzen, die `scripts/hassio_requirements.py` ausgibt.
 
 Optionaler Gegencheck gegen den **echten Laravel-Validator** des benachbarten Checkouts (Sail muss bereits laufen):
 
