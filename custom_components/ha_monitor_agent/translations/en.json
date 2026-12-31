@@ -138,6 +138,10 @@
       "title": "HA Monitor update transmission is limited",
       "description": "Some sources were omitted by the export selection or could not be collected completely. Known offered updates outside the selection: {omitted}. Reason: {reason}. Check the source selection and availability under Settings → Devices & services → HA Monitor → Configure. Snapshot v2 transmits known records with partial coverage; their offered count is a lower bound. Local collection and heartbeats continue."
     },
+    "update_sources_unavailable": {
+      "title": "HA Monitor: update sources are unreachable",
+      "description": "Home Assistant currently does not know the update status of these sources ({count}): {sources}. The device is usually switched off, asleep or offline. This notice disappears on its own once all sources are reachable again. If a device is no longer in use, remove it or disable its update entity. All other updates are still transmitted; until then the update count is a lower bound."
+    },
     "health_blocked": {
       "title": "Health report transmission stopped",
       "description": "The receiver rejected Health v1 transmission ({reason}). Correct the receiver or configuration and reload the integration. Heartbeats and monitoring snapshots run independently."

@@ -568,7 +568,20 @@ async def test_all_export_transmits_partial_records_then_recovers(
     assert sent["coverage"] == "partial" and sent["counts"]["available"] == 2
     assert sent["counts"]["unavailable"] == 1
     assert monitor.update_summary()["protocol_issues"] == {"source_unavailable": 1}
-    assert ir.async_get(hass).async_get_issue(DOMAIN, monitor.update_export_issue_id)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, monitor.update_export_issue_id)
+    assert issue.translation_key == "update_sources_unavailable"
+    assert issue.translation_placeholders == {
+        "count": "1",
+        "sources": monitor.export_update_inventory.unavailable_sources[0],
+    }
+    for index in range(10):
+        source(hass, f"update.offline_{index}", state="unknown")
+    await monitor.async_refresh()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, monitor.update_export_issue_id)
+    assert issue.translation_placeholders["count"] == "11"
+    assert issue.translation_placeholders["sources"].endswith(" (+1)")
+    for index in range(10):
+        hass.states.async_set(f"update.offline_{index}", "off")
     hass.states.async_set(
         bad.entity_id, "off", {"installed_version": "1", "latest_version": "1"}
     )
