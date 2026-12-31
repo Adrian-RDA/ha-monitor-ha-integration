@@ -62,11 +62,13 @@
           "health_all_entities": "Transmit all enabled unavailable entities",
           "health_entities": "Unavailable entity export selection",
           "health_devices": "Associate entities with local device IDs (for device ignores)",
-          "health_names": "Transmit reviewed integration, entity and device names"
+          "health_names": "Transmit reviewed integration, entity and device names",
+          "health_repair_texts": "Transmit repair titles and descriptions"
         },
         "data_description": {
           "health_devices": "Includes stable local device IDs for reported entities. No hardware identifiers or device-outage assertion. Device names also require name approval.",
-          "health_names": "Off by default. Approves config-entry titles and entity/device registry names. Labels can contain private details: review them and remove credentials before enabling. No HA state attributes or repair text."
+          "health_names": "Off by default. Approves config-entry titles and entity/device registry names. Labels can contain private details: review them and remove credentials before enabling. No HA state attributes; repair text needs separate approval.",
+          "health_repair_texts": "Off by default. Transmits the text of open repairs in Home Assistant's system language. It can contain names of entities, automations, dashboards or backup locations. Link targets and web addresses are removed. Requires an HA Monitor server that accepts repair descriptions; an older server rejects the whole Health report."
         }
       }
     }

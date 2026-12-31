@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 import hashlib
 import heapq
@@ -16,6 +16,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
+
+from .repair_texts import repair_texts
 
 COLLECTION_CAPS = {"repairs": 100, "config_entries": 256, "unavailable_entities": 1000}
 ENTRY_STATES = {
@@ -93,20 +95,30 @@ def _collection(
     }
 
 
-def collect_repairs(hass: HomeAssistant, instance_id: str) -> dict[str, Any]:
+def collect_repairs(
+    hass: HomeAssistant,
+    instance_id: str,
+    *,
+    translations: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Without approved translations, no text and no description field is exported."""
+
     def project(issue):
         # Persisted issues that were not raised again this session are inactive.
         if not issue.active:
             return None
         # HA restores persistent issues from storage with a plain string severity.
         severity = ir.IssueSeverity(issue.severity)
-        return {
+        item = {
             "key": source_key(f"{issue.domain}:{issue.issue_id}", instance_id),
             "domain": _domain(issue.domain),
             "name": None,
             "status": "ignored" if issue.dismissed_version is not None else "open",
             "severity": severity.value,
         }
+        if translations is not None:
+            item["name"], item["description"] = repair_texts(issue, translations)
+        return item
 
     return _collection(ir.async_get(hass).issues.values(), project, 100, "all")
 

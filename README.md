@@ -2,7 +2,7 @@
 
 ![HA Monitor](custom_components/ha_monitor_agent/brand/icon.png)
 
-Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.4.1` (Monitoring Snapshot v2 und System Health v1). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
+Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.5.0` (Monitoring Snapshot v2 und System Health v1). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
 
 ## Installation
 
@@ -66,7 +66,9 @@ Unter **Konfigurieren** lässt sich **Health-v1-Erfassung und -Übertragung** un
 
 Bestätigte Backup-Abschlüsse bleiben als begrenzte lokale Historie über Reload/Neustart erhalten: letzter vollständig beobachteter Lauf, Start-/Beobachtungszeit, bekannter Erfolg und sicherer Fehlercode. Der private, atomar geschriebene HA-Speicher enthält keine Backup-Inhalte oder Zugangsdaten und wird beim Entfernen der Integration gelöscht. Die Diagnose kennzeichnet diese Daten als `historical_only`. Sie werden nach einer Beobachtungslücke nicht als aktueller Backup-Status exportiert; der Health-v1-Vertrag bleibt unverändert. Persistenz ist bestmöglich: ein harter Abbruch vor dem Schreiben oder ein Speicherfehler kann die jüngste Beobachtung verlieren.
 
-Namen bleiben standardmäßig null. Optional lassen sich unter **Geprüfte Integrations-, Entitäts- und Gerätenamen übertragen** Config-Entry-Titel sowie Namen aus den Entitäts-/Geräteregistries freigeben. Vorher private Angaben und Zugangsdaten aus den Bezeichnungen entfernen. Ungültige oder überlange Namen bleiben null; Reparaturtexte und `friendly_name`-Zustandsattribute werden nicht gelesen. Gerätenamen erfordern zusätzlich **Entitäten lokalen Geräte-IDs zuordnen (für Geräte-Ignore)**. Diese Zuordnung verwendet die stabile lokale Registry-ID, keine MAC-/IP-/Seriennummer; Umbenennen ändert die ID nicht. Ein neu angelegter Registry-Geräteeintrag kann eine neue ID bekommen.
+Namen bleiben standardmäßig null. Optional lassen sich unter **Geprüfte Integrations-, Entitäts- und Gerätenamen übertragen** Config-Entry-Titel sowie Namen aus den Entitäts-/Geräteregistries freigeben. Vorher private Angaben und Zugangsdaten aus den Bezeichnungen entfernen. Ungültige oder überlange Namen bleiben null; `friendly_name`-Zustandsattribute werden nicht gelesen. Gerätenamen erfordern zusätzlich **Entitäten lokalen Geräte-IDs zuordnen (für Geräte-Ignore)**. Diese Zuordnung verwendet die stabile lokale Registry-ID, keine MAC-/IP-/Seriennummer; Umbenennen ändert die ID nicht. Ein neu angelegter Registry-Geräteeintrag kann eine neue ID bekommen.
+
+Reparaturen erscheinen ohne weitere Freigabe nur mit ihrer technischen ID. **Reparaturtitel und -beschreibungen übertragen** (ab 0.5.0, standardmäßig aus) sendet zusätzlich die Texte in der Systemsprache von Home Assistant. Sie können Namen von Entitäten, Automationen, Dashboards oder Backup-Zielen enthalten. Linkziele und Internetadressen werden vor dem Versand entfernt; Texte sind auf 120 bzw. 1.000 Zeichen begrenzt. **Zuerst den HA-Monitor-Server aktualisieren:** Ein Server ohne Unterstützung für Reparaturbeschreibungen weist den gesamten Health-Bericht mit HTTP 422 ab. Ohne diese Freigabe bleibt die Übertragung zu älteren Servern unverändert.
 
 Quell- und Entitäts-IDs können ebenfalls private Informationen enthalten; nur ausdrücklich freigegebene Bereiche und Entitäten wählen. Keine Logs, Zugangsdaten, HA-Attribute oder Backup-Inhalte verlassen HA. Es entstehen keine neuen lokalen Sensoren oder künstlichen Gesundheitswerte.
 

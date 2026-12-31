@@ -151,6 +151,15 @@ async def test_health_payloads_pass_real_laravel_validator(
     if scenario == "names":
         from homeassistant.helpers import device_registry as dr
 
+        from .test_repair_texts import issue
+
+        issue(
+            hass,
+            "automatic_backup_agents_unavailable",
+            {"agent_id": "NAS 🌡️", "backup_settings": "/config/backup/settings"},
+            "backup",
+        )
+
         hass.config_entries.async_update_entry(entry, title="Freigegebener Eintrag")
         device = dr.async_get(hass).async_get_or_create(
             config_entry_id=entry.entry_id,
@@ -183,8 +192,11 @@ async def test_health_payloads_pass_real_laravel_validator(
         health_all_entities=scenario != "selected",
         health_entities=["sensor.health_problem"],
         health_names=scenario == "names",
+        health_repair_texts=scenario == "names",
         health_devices=scenario == "names",
     )
+    if scenario == "names":
+        assert "NAS" in health.data["repairs"]["items"][0]["description"]
     if scenario == "startup":
         assert health.data is None and health.uploader._latest is None
         hass.set_state(CoreState.running)

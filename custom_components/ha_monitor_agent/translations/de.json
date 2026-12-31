@@ -62,11 +62,13 @@
           "health_all_entities": "Alle aktivierten nicht verfügbaren Entitäten übertragen",
           "health_entities": "Entitätsauswahl für Nichtverfügbarkeitsmeldungen",
           "health_devices": "Entitäten lokalen Geräte-IDs zuordnen (für Geräte-Ignore)",
-          "health_names": "Geprüfte Integrations-, Entitäts- und Gerätenamen übertragen"
+          "health_names": "Geprüfte Integrations-, Entitäts- und Gerätenamen übertragen",
+          "health_repair_texts": "Reparaturtitel und -beschreibungen übertragen"
         },
         "data_description": {
           "health_devices": "Überträgt stabile, lokale Geräte-IDs der gemeldeten Entitäten. Keine Hardwarekennungen und keine Aussage über einen Geräteausfall. Gerätenamen erfordern zusätzlich die Namensfreigabe.",
-          "health_names": "Standardmäßig aus. Gibt Config-Entry-Titel und Namen aus den Entitäts-/Geräteregistries frei. Bezeichnungen können private Angaben enthalten: vor Aktivierung prüfen und Zugangsdaten entfernen. Keine HA-Zustandsattribute oder Reparaturtexte."
+          "health_names": "Standardmäßig aus. Gibt Config-Entry-Titel und Namen aus den Entitäts-/Geräteregistries frei. Bezeichnungen können private Angaben enthalten: vor Aktivierung prüfen und Zugangsdaten entfernen. Keine HA-Zustandsattribute; Reparaturtexte sind separat freizugeben.",
+          "health_repair_texts": "Standardmäßig aus. Überträgt die Texte offener Reparaturen in der Systemsprache von Home Assistant. Sie können Namen von Entitäten, Automationen, Dashboards oder Backup-Zielen enthalten. Linkziele und Internetadressen werden entfernt. Erfordert einen HA-Monitor-Server, der Reparaturbeschreibungen annimmt; ein älterer Server weist den gesamten Health-Bericht ab."
         }
       }
     }

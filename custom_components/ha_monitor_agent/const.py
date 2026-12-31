@@ -1,7 +1,7 @@
 """Constants for HA Monitor's outbound agent."""
 
 DOMAIN = "ha_monitor_agent"
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 CONF_SERVER_URL = "server_url"
 CONF_PAIRING_CODE = "pairing_code"
 CONF_AGENT_TOKEN = "agent_token"
@@ -38,6 +38,7 @@ CONF_HEALTH_ALL_ENTITIES = "health_all_entities"
 CONF_HEALTH_ENTITIES = "health_entities"
 CONF_HEALTH_DEVICES = "health_devices"
 CONF_HEALTH_NAMES = "health_names"
+CONF_HEALTH_REPAIR_TEXTS = "health_repair_texts"
 HEALTH_SECTIONS = ("repairs", "config_entries", "unavailable_entities", "backup")
 HEALTH_INTERVAL = 300
 MAX_HEALTH_BODY_BYTES = 262_144
