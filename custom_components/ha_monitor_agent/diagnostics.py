@@ -11,6 +11,7 @@ from .const import (
     CONF_EXPORT_METRICS,
     CONF_HEARTBEAT_INTERVAL,
     METRIC_KEYS,
+    SECURITY_SECTIONS,
     VERSION,
 )
 
@@ -80,6 +81,20 @@ async def async_get_config_entry_diagnostics(
                     "unavailable_entities",
                     "backup",
                 )
+            },
+        }
+    if sender.security is not None:
+        security = sender.security
+        # Coverage and counts only: addresses and people stay out of support files.
+        result["security"] = {
+            "enabled": security.uploader.enabled,
+            "status": security.uploader.status,
+            "last_error": security.uploader.last_error,
+            "last_upload": security.uploader.last_upload,
+            "last_observed_at": security.data["observed_at"] if security.data else None,
+            "coverage": {
+                key: security.data[key]["coverage"] if security.data else "unknown"
+                for key in SECURITY_SECTIONS
             },
         }
     return result

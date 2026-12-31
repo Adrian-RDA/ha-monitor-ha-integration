@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from . import AgentConfigEntry
     from .health import HealthCoordinator
     from .monitoring import MonitoringCoordinator
+    from .security import SecurityCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 STATUSES = ["online", "retrying", "reauth_required", "blocked", "paused"]
@@ -75,6 +76,7 @@ class HeartbeatSender:
         self._delay = float(entry.data[CONF_HEARTBEAT_INTERVAL])
         self.monitoring: MonitoringCoordinator | None = None
         self.health: HealthCoordinator | None = None
+        self.security: SecurityCoordinator | None = None
 
     @property
     def pending_events(self) -> int:
@@ -122,6 +124,8 @@ class HeartbeatSender:
             await self.monitoring.async_stop()
         if self.health is not None:
             await self.health.async_stop()
+        if self.security is not None:
+            await self.security.async_stop()
         self.next_attempt = None
         if self._task is not None:
             self._task.cancel()

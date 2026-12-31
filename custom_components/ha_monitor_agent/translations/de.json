@@ -63,12 +63,16 @@
           "health_entities": "Entitätsauswahl für Nichtverfügbarkeitsmeldungen",
           "health_devices": "Entitäten lokalen Geräte-IDs zuordnen (für Geräte-Ignore)",
           "health_names": "Geprüfte Integrations-, Entitäts- und Gerätenamen übertragen",
-          "health_repair_texts": "Reparaturtitel und -beschreibungen übertragen"
+          "health_repair_texts": "Reparaturtitel und -beschreibungen übertragen",
+          "security_sections": "Security-Bereiche zur Erfassung und Übertragung",
+          "security_names": "Benutzer- und Tokennamen übertragen"
         },
         "data_description": {
           "health_devices": "Überträgt stabile, lokale Geräte-IDs der gemeldeten Entitäten. Keine Hardwarekennungen und keine Aussage über einen Geräteausfall. Gerätenamen erfordern zusätzlich die Namensfreigabe.",
           "health_names": "Standardmäßig aus. Gibt Config-Entry-Titel und Namen aus den Entitäts-/Geräteregistries frei. Bezeichnungen können private Angaben enthalten: vor Aktivierung prüfen und Zugangsdaten entfernen. Keine HA-Zustandsattribute; Reparaturtexte sind separat freizugeben.",
-          "health_repair_texts": "Standardmäßig aus. Überträgt die Texte offener Reparaturen in der Systemsprache von Home Assistant. Sie können Namen von Entitäten, Automationen, Dashboards oder Backup-Zielen enthalten. Linkziele und Internetadressen werden entfernt. Erfordert einen HA-Monitor-Server, der Reparaturbeschreibungen annimmt; ein älterer Server weist den gesamten Health-Bericht ab."
+          "health_repair_texts": "Standardmäßig aus. Überträgt die Texte offener Reparaturen in der Systemsprache von Home Assistant. Sie können Namen von Entitäten, Automationen, Dashboards oder Backup-Zielen enthalten. Linkziele und Internetadressen werden entfernt. Erfordert einen HA-Monitor-Server, der Reparaturbeschreibungen annimmt; ein älterer Server weist den gesamten Health-Bericht ab.",
+          "security_sections": "Standardmäßig ist kein Bereich freigegeben. Jeder ausgewählte Bereich wird alle fünf Minuten übertragen. Fehlgeschlagene Anmeldungen, IP-Sperren und Tokens enthalten IP-Adressen mit Zeitpunkt. Tokens selbst, Header, Request-Inhalte und aufgerufene Adressen verlassen Home Assistant nie. Erfordert einen HA-Monitor-Server mit Security v1.",
+          "security_names": "Standardmäßig aus. Ohne Freigabe erscheinen Benutzer und langlebige Tokens nur mit einer pseudonymen Kennung."
         }
       }
     }
@@ -145,6 +149,10 @@
     "health_blocked": {
       "title": "Übertragung der Health-Berichte gestoppt",
       "description": "Der Empfänger hat Health v1 abgewiesen ({reason}). Empfänger oder Konfiguration korrigieren und die Integration neu laden. Heartbeats und Monitoring-Snapshots laufen unabhängig weiter."
+    },
+    "security_blocked": {
+      "title": "HA Monitor: Übertragung der Security-Berichte gestoppt",
+      "description": "Der Empfänger hat Security v1 abgewiesen ({reason}). HTTP 404 bedeutet, dass der Server Security v1 noch nicht unterstützt. Server aktualisieren oder Konfiguration korrigieren und die Integration neu laden. Heartbeats, Monitoring und Health laufen unabhängig weiter."
     }
   },
   "selector": {
@@ -161,6 +169,15 @@
         "config_entries": "Integrationsprobleme",
         "unavailable_entities": "Nicht verfügbare Entitäten",
         "backup": "Nativer Backup-Status"
+      }
+    },
+    "security_sections": {
+      "options": {
+        "failed_logins": "Fehlgeschlagene Anmeldungen mit Quell-IP",
+        "ip_bans": "IP-Sperren",
+        "tokens": "Langlebige Tokens: Alter und letzte Nutzung",
+        "users": "Benutzer und MFA-Status",
+        "configuration": "Sicherheitsrelevante Einstellungen"
       }
     }
   }

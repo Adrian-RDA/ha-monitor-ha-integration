@@ -225,6 +225,10 @@ class AgentClient:
         """Send a complete Health v1 report with independent endpoint budgets."""
         return await self._async_acknowledge("health", body, token, 1)
 
+    async def async_security(self, body: bytes, token: str) -> datetime:
+        """Send a complete Security v1 report with independent endpoint budgets."""
+        return await self._async_acknowledge("security", body, token, 1)
+
     async def _async_acknowledge(
         self,
         endpoint: str,
