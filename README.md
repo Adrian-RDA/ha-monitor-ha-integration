@@ -1,202 +1,172 @@
 # HA Monitor – Home-Assistant-Integration
 
-![HA Monitor](custom_components/ha_monitor_agent/brand/icon.png)
+<img src="custom_components/ha_monitor_agent/brand/icon.png" alt="HA Monitor" width="96">
 
-Asynchroner, ausgehender Monitoring-Agent für den Laravel-Empfänger von HA Monitor. Domain: `ha_monitor_agent`, Version: `0.8.1` (Monitoring Snapshot v2, System Health v1, Security v1, Connections v1 und Fernzugriff als Prototyp). Unterstützt Home Assistant **ab 2026.10.4**, Python **3.14.2+**. Nutzt `psutil>=7.2.2`; System Monitor und andere zusätzliche Integrationen werden nicht benötigt.
+[![Validate](https://github.com/Adrian-RDA/ha-monitor-ha-integration/actions/workflows/validate.yaml/badge.svg)](https://github.com/Adrian-RDA/ha-monitor-ha-integration/actions/workflows/validate.yaml)
+
+Diese Integration meldet den Zustand einer Home-Assistant-Installation an einen selbst betriebenen HA-Monitor-Server. Dort lassen sich mehrere Installationen an einer Stelle überwachen.
+
+Die Integration baut alle Verbindungen selbst auf. Home Assistant braucht dafür keinen offenen Port, und der Server erhält kein Zugriffstoken für Home Assistant. Ist der Server nicht erreichbar, läuft Home Assistant normal weiter.
+
+**Ohne den HA-Monitor-Server hat die Integration keine Funktion.** Der Server ist eine eigene Anwendung und nicht Teil dieses Repositorys.
+
+## Was übertragen wird
+
+Nach der Einrichtung sendet die Integration nur einen Heartbeat pro Minute: Kennung der Instanz, Zeitpunkte und die Versionen von Home Assistant und Integration. Alles Weitere wird in den Optionen freigegeben.
+
+| Bereich | Inhalt | Takt |
+| --- | --- | --- |
+| Monitoring | CPU, RAM, Datenträger, Anzahl der Entitäten, Geräte, Automationen, Szenen und Integrationen, verfügbare Updates | 1 Minute |
+| Health | Reparaturen, fehlerhafte Integrationen, nicht verfügbare Entitäten, Status der Backups | 5 Minuten |
+| Security | fehlgeschlagene Anmeldungen, IP-Sperren, langlebige Tokens, Benutzer und MFA, unsichere Einstellungen | 5 Minuten |
+| Internetverbindungen | Ziele, zu denen Home Assistant Core Verbindungen aufbaut | 5 Minuten |
+| Fernzugriff (Prototyp) | Weboberfläche dieses Home Assistant aus dem Monitor öffnen | bei Bedarf |
+
+Zugangsdaten, Logs, Backup-Inhalte und beliebige Entitätszustände werden nicht übertragen. Für den Fernzugriff gilt das nicht: Dort läuft die geöffnete Weboberfläche samt Anmeldung über das Relay.
+
+## Voraussetzungen
+
+- Home Assistant 2026.10.4 oder neuer
+- HA-Monitor-Server, von Home Assistant aus per HTTPS mit gültigem Zertifikat erreichbar
 
 ## Installation
 
-1. Dieses Repository auf GitHub bereitstellen: <https://github.com/Adrian-RDA/ha-monitor-ha-integration>. Für HACS/Marketplace muss es öffentlich erreichbar sein; die lokale Implementierung veröffentlicht nichts.
-2. In **Marketplace** (HA 2026.11+) bzw. **HACS → Benutzerdefinierte Repositories** die Repository-Adresse mit Typ **Integration** hinzufügen und **HA Monitor** installieren. Bei HACS anschließend Home Assistant neu starten.
-3. In Laravel bei der gewünschten aktiven Instanz einen Kopplungscode erzeugen. Er ist höchstens zehn Minuten gültig. Schon das Erstellen widerruft ein vorhandenes Agent-Token.
-4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → HA Monitor** öffnen. HTTPS-Basisadresse des Laravel-Servers, etwa `https://monitor.example.org`, und Kopplungscode eingeben. Ein Pfadpräfix wie `https://example.org/monitor` ist möglich; keinen `/api/v1/agents`-Pfad anhängen.
-5. In Home Assistant den Sensor **Übertragungsstatus** prüfen. In Laravel muss nach dem ersten bestätigten Heartbeat der Status online erscheinen.
+### Marketplace (ab Home Assistant 2026.11)
 
-Für einen lokalen Test ohne Veröffentlichung den Ordner `custom_components/ha_monitor_agent` nach `<HA-Konfiguration>/custom_components/ha_monitor_agent` kopieren, HA neu starten und ab Schritt 3 fortfahren. Kein YAML und kein HA-Administrator-Token notwendig.
+1. **Einstellungen → Marketplace** öffnen. Beim ersten Mal den Hinweis zu Community-Inhalten bestätigen.
+2. Oben rechts **Über Link hinzufügen** wählen und `https://github.com/Adrian-RDA/ha-monitor-ha-integration` eintragen. Für eigene Repositorys verlangt Home Assistant einmalig eine Verbindung mit einem GitHub-Konto.
+3. **HA Monitor** in der Liste öffnen und installieren.
 
-## Betrieb und Einstellungen
+### HACS (Home Assistant 2026.10)
 
-- Ein Heartbeat beim Start, danach im vom Server gelieferten Intervall, normalerweise alle 60 Sekunden. Übertragen werden ausschließlich die im [verbindlichen Protokoll](docs/PROTOCOL.md) definierten Felder: Instanz-UUID, Event-UUID und Zeitpunkte sowie HA- und Integrationsversion.
-- Drei lokale Diagnosesensoren: Übertragungsstatus, letzter bestätigter Heartbeat und ausstehende Heartbeats. Der lokale Uploadstatus beschreibt die letzte Übertragung; den zeitbasierten Online-/Stale-Status berechnet Laravel selbst.
-- Unter **Konfigurieren** lässt sich die gesamte Übertragung pausieren; lokale Erfassung läuft weiter. Monitoring-Uploads sind separat aktivierbar und standardmäßig aus. Die Änderung lädt den Eintrag neu. Nach mehr als 180 Sekunden ohne neuen Heartbeat zeigt Laravel die Instanz als veraltet an.
-- Unter **Neu konfigurieren** lassen sich Empfängeradresse und Token durch erneutes Pairing ersetzen. Die Instanz-UUID muss gleich bleiben, auch bei einem umgezogenen Empfänger. Eine andere Instanz benötigt einen eigenen Integrationseintrag. Ein eingegebener Code wird auch bei nachträglich erkannter UUID-Abweichung verbraucht.
-- Bei HTTP 401 stoppt der Sender und Home Assistant fordert eine erneute Authentifizierung an. Einen neuen Laravel-Code für dieselbe Instanz eingeben. Es gibt im v1-Vertrag weder automatische Token-Rotation noch eine Widerrufs-API für den Agenten.
-- Das Token liegt ausschließlich in den Konfigurationsdaten des HA-Eintrags. Home Assistant verschlüsselt diesen Speicher nicht automatisch; auch HA-Backups können es enthalten. Der Kopplungscode wird nicht gespeichert. Logs, Sensorattribute und herunterladbare Diagnosen enthalten keine Zugangsdaten.
-- Beim Entfernen in HA zusätzlich in Laravel widerrufen, wenn die Zugangsdaten serverseitig ungültig werden sollen.
+1. In HACS unter **Benutzerdefinierte Repositories** dieselbe Adresse mit dem Typ **Integration** hinzufügen.
+2. **HA Monitor** herunterladen und Home Assistant neu starten.
 
-## Eigenständige Datenerfassung (Sprint 5)
+### Von Hand
 
-Die lokale Erfassung läuft im eigenen 60-Sekunden-Takt, auch bei deaktivierter Übertragung, Netzwerkfehlern, einem fehlenden Monitoring-Endpunkt oder einem ungültigen Token. Die allgemeine HA-Einstellung zur automatischen Entitätsaktualisierung (`pref_disable_polling`) stoppt diesen Agent-Takt nicht. Deaktivieren/Entfernen der Integration beendet ihn; Reaktivieren startet einen frischen Collector und die regelmäßigen Uploads. Voraussetzung ist ein eingerichteter Integrationseintrag; Laravel wird für die Messung nicht abgefragt. Neue Beobachtungen erhalten eine UUID und einen UTC-Zeitpunkt mit Mikrosekunden. Nach Start oder Reaktivierung ist CPU zunächst unbekannt, bis zwei gültige Messungen vorliegen; spätestens mit der nächsten gültigen Erfassung nach etwa 60 Sekunden liegt der erste CPU-Wert vor. RAM und Disk benötigen keine Anlaufmessung. Inventar und Updates bleiben während des HA-Starts unbekannt.
+Den Ordner `custom_components/ha_monitor_agent` nach `<Konfiguration>/custom_components/ha_monitor_agent` kopieren und Home Assistant neu starten.
 
-| Wert | Quelle und Bedeutung |
-| --- | --- |
-| CPU (`host`) | Delta der OS-CPU-Zeiten über das Messintervall, über alle sichtbaren logischen CPUs normiert; Gastzeiten werden nicht doppelt gezählt, I/O-Wartezeit zählt als Leerlauf. Kein Load Average. |
-| RAM (`host`) | `(total − available) / total × 100` aus `psutil.virtual_memory()`. |
-| Disk (`data`) | `used / total × 100` des Dateisystems am HA-Konfigurationsverzeichnis. Keine Addition mehrerer Volumes und kein abweichender Nenner für reservierte Blöcke. |
-| Entitäten / Geräte | Entity Registry einschließlich deaktivierter Einträge bzw. Device Registry; keine Zählung aller Zustände als Entitäten. |
-| Automationen / Szenen | Aktuell vorhandene Zustände der jeweiligen Domain, einschließlich ausgeschalteter Automationen. |
-| Integrationen | Eindeutige erfolgreich geladene Domains aus `hass.config.components`, einschließlich YAML; Plattformnamen und mehrere Config Entries zählen nicht mehrfach. |
+## Einrichten
 
-**Messbereich:** `host` bezeichnet die von psutil sichtbare Betriebssystemumgebung. Auf HA OS ist dies normalerweise die Kernel-/procfs-Sicht des Hosts. Bei Container-/Core-Installationen ist es ebenfalls die OS-Sicht, gegebenenfalls eine vom Laufzeitsystem virtualisierte Sicht. Diese Werte sind **keine Container-/cgroup-Auslastung und keine HA-Prozessauslastung**. Ein Container-Limit wird nicht mit einem Host-Zähler kombiniert. Ein physischer Host außerhalb der sichtbaren Umgebung wird nicht abgeleitet. Disk bezeichnet ausschließlich das Dateisystem der HA-Daten, auch wenn es ein Bind Mount oder ein separates Volume ist. `home_assistant` wird in dieser Version nicht ausgegeben. Fehlerhafte, nicht endliche oder außerhalb 0–100 liegende Werte werden als fehlend gemeldet; Berechtigungsfehler betreffen nur die jeweilige Metrik.
+1. Im HA Monitor die Instanz öffnen und einen Kopplungscode erzeugen. Er gilt zehn Minuten und nur einmal. Eine bereits gekoppelte Integration verliert dabei sofort ihren Zugang.
+2. In Home Assistant **Einstellungen → Geräte & Dienste → Integration hinzufügen → HA Monitor** wählen.
+3. Adresse des Servers, zum Beispiel `https://monitor.example.org`, und Kopplungscode eingeben.
+4. Prüfen, ob der Sensor **Übertragungsstatus** „Online“ zeigt.
+5. Unter **Konfigurieren** die gewünschten Bereiche freigeben.
 
-Unter **Konfigurieren**:
+## Optionen
 
-- **Monitoring-Snapshots übertragen** aktivieren; Heartbeats und separat freigegebenes Health-Monitoring laufen unabhängig davon.
-- CPU, RAM und Disk einzeln zur Übertragung auswählen. Nicht ausgewählte Werte werden im vollständigen Snapshot ausdrücklich `unsupported`/null; die lokale Erfassung bleibt vollständig. Inventar wird als die fünf dokumentierten Summen übertragen.
-- **Supervisor Core-/OS-Updates erfassen** aktiviert standardmäßig die auf HA OS vorhandenen nativen Update-Quellen. Identifikation erfolgt über stabile Registry-IDs, auch bei umbenannten Entitäten. OS wird auf Installationen ohne OS-Quelle nicht erfunden. Außerhalb von Supervisor erfolgt keine eigenständige Internetabfrage nach Core-Versionen; dort fehlt ohne ausgewählte Quelle eine zuverlässige Update-Aussage.
-- **Alle Update-Quellen lokal erfassen** ist standardmäßig an. Aktive und versteckte `update.*`-Quellen sowie deaktivierte Registry-Einträge werden ohne zusätzliche Abfragen gelesen. Die Integration aktiviert oder installiert keine Updates.
-- **Alle gefundenen Update-Quellen übertragen** ist jetzt standardmäßig an, auch bei bestehenden Einträgen ohne gespeicherten Wert. Diese Option erzwingt die vollständige Quellensuche auch bei ausgeschalteter lokaler Suchoption. Ein explizit gespeichertes `export_all_updates: false` bleibt erhalten: Dann werden nur angeforderte Core/OS- und zusätzlich ausgewählte Quellen übertragen; der Scope lautet `selected`.
-- Monitoring verwendet ausschließlich **Snapshot v2**. `/api/v2/agents/monitoring` überträgt jede Quelle mit Kategorie, Originalversionen, Verfügbarkeit, Installationsfähigkeit, Fortschritt und den freigegebenen Quellen-/Gerätemetadaten. Shelly-Buildkennungen mit `/`, Immich und Proxmox ohne Installationsfunktion sind unterstützt. Es erfolgt kein Versionsvergleich und keine Umformung von Versionskennungen. Namen und Versionen können private Angaben enthalten und verlassen HA innerhalb des gewählten Exportumfangs.
-- `coverage: complete` bedeutet, dass alle erforderlichen Quellen im angegebenen Scope zuverlässig klassifiziert wurden. Bei `partial` bleiben gültige Beobachtungen erhalten, auch wenn eine andere Quelle fehlt, fehlerhaft, unbekannt oder nicht verfügbar ist. Die Zahl angebotener Updates ist dann eine **Untergrenze**. `unknown` und `unsupported` behaupten keine gemessene Null. Automatisch gefundene deaktivierte Quellen sind nicht erforderlich; explizit angeforderte deaktivierte Quellen verhindern Vollständigkeit. Versteckte aktive Quellen zählen mit.
-- Sieben Kategorien bleiben erhalten: `core`, `os`, `supervisor`, `addon`, `hacs`, `firmware`, `other`. Core/OS stehen zuerst. Übersprungene aktuelle Versionen zählen als angeboten; veraltete Skip-Metadaten auf einer aktuellen Quelle erzeugen kein Update. `supports_install: false` ist eine Beschreibung und kein Filter.
-- Reparaturen und bereinigte Diagnosen zeigen unvollständige Erfassung oder durch die Auswahl ausgelassene Updates. Ungültige optionale Texte werden als unbekannt dargestellt und durch feste Fehlercodes gemeldet; sie verwerfen keine gültigen Quellen. Es werden keine Rohmetadaten in Logs, Diagnosen oder Sensorattribute übernommen.
+Alle Optionen stehen unter **Konfigurieren**. Eine Änderung lädt die Integration neu.
 
-Die Monitoring-Protokollauswahl wurde entfernt. Eine gespeicherte Option `monitoring_schema_version` wird beim Laden bereinigt, auch wenn zuvor 1 gewählt war. Alle übrigen Optionen und Zugangsdaten bleiben erhalten; erneutes Pairing ist nicht erforderlich. Pairing und Heartbeats verwenden weiterhin ihre unveränderten v1-Endpunkte. Monitoring verwendet ausschließlich `/api/v2/agents/monitoring`.
+### Übertragung und Monitoring
 
-Neun zusätzliche lokale Diagnosesensoren (CPU/RAM/Disk, fünf Summen, verfügbare Updates) sind zunächst deaktiviert. Unter dem HA-Monitor-Gerät lassen sie sich einzeln aktivieren. Sie verwenden denselben Datenstand wie der Export, ohne eigene Abfragen. Ressourcen zeigen den `scope`; alle Sensoren zeigen `collection_status`. Fehlende Werte werden als nicht verfügbar angezeigt, niemals als gemessene Null. Der Update-Sensor zählt bei vollständiger lokaler Abdeckung auch die angebotenen, aber nicht zur Übertragung gewählten Updates. Seine Zahl kann deshalb größer als die übertragene Sammlung sein. Ausnahmen beim Lesen einer einzelnen Update-Entität verwerfen die übrigen Beobachtungen nicht. Die Diagnose unterscheidet `known_available`, `export_item_count` (Items im aktuellen Payload) und `blocked_known_available` (bekannte angebotene Updates, die nicht im erzeugten Payload darstellbar sind). Seine bereinigten Zähler unterscheiden offene/übersprungene, deaktivierte, unbekannte und nicht installierbare Updates sowie Erfassungsprobleme; bei unvollständiger Erfassung ist der Sensor nicht verfügbar und die Integrationsdiagnose zeigt weiterhin die bekannte Untergrenze.
-
-## Systemgesundheit (Sprint 6, ab 0.4.0)
-
-Unter **Konfigurieren** lässt sich **Health-v1-Erfassung und -Übertragung** unabhängig von Monitoring Snapshot v2 aktivieren. Standardmäßig ist Health ausgeschaltet. Die erste echte Erhebung erfolgt unmittelbar nach vollständigem HA-Start (`running`), bei Reload im laufenden HA sofort. Während des Starts werden keine künstlich leeren Health-Berichte erzeugt oder übertragen. Danach werden die freigegebenen Bereiche alle **fünf Minuten** als vollständiger Bericht an `/api/v1/agents/health` gesendet:
-
-- **Reparaturen:** aktive offene und ignorierte Hinweise mit stabiler Quell-ID und ursprünglichem Schweregrad.
-- **Integrationsprobleme:** native Fehler-, Übergangs- und neutrale Zustände einzelner Config Entries. `not_loaded` bedeutet „nicht geladen“ und beweist keine Störung; der Zustand wird unverändert übertragen. Geladene und bewusst deaktivierte Einträge werden ausgeschlossen.
-- **Nicht verfügbare Entitäten:** ausschließlich aktivierte Entitäten mit tatsächlichem Zustand `unavailable`. Standardmäßig gilt eine leere explizite Auswahl; alle Entitäten und lokale Gerätezuordnungen sind separat freizugeben. Eine Gerätezuordnung behauptet keinen Geräteausfall.
-- **Backups:** Status sowie beobachteter Start und erfolgreicher Abschluss nativer Backup-Läufe. Keine Dateiscans oder zusätzlichen Sensoren. Nach Start/Reload und bei verpasstem Laufbeginn bleibt der Status ehrlich `unknown`, bis ein vollständiger Lauf beobachtet wurde. Historische automatische Backup-Zeitwerte beweisen keinen letzten manuellen Erfolg. Fehlende/ausgefallene APIs ergeben `unsupported`/`unavailable`.
-
-Bestätigte Backup-Abschlüsse bleiben als begrenzte lokale Historie über Reload/Neustart erhalten: letzter vollständig beobachteter Lauf, Start-/Beobachtungszeit, bekannter Erfolg und sicherer Fehlercode. Der private, atomar geschriebene HA-Speicher enthält keine Backup-Inhalte oder Zugangsdaten und wird beim Entfernen der Integration gelöscht. Die Diagnose kennzeichnet diese Daten als `historical_only`. Sie werden nach einer Beobachtungslücke nicht als aktueller Backup-Status exportiert; der Health-v1-Vertrag bleibt unverändert. Persistenz ist bestmöglich: ein harter Abbruch vor dem Schreiben oder ein Speicherfehler kann die jüngste Beobachtung verlieren.
-
-Namen bleiben standardmäßig null. Optional lassen sich unter **Geprüfte Integrations-, Entitäts- und Gerätenamen übertragen** Config-Entry-Titel sowie Namen aus den Entitäts-/Geräteregistries freigeben. Vorher private Angaben und Zugangsdaten aus den Bezeichnungen entfernen. Ungültige oder überlange Namen bleiben null; `friendly_name`-Zustandsattribute werden nicht gelesen. Gerätenamen erfordern zusätzlich **Entitäten lokalen Geräte-IDs zuordnen (für Geräte-Ignore)**. Diese Zuordnung verwendet die stabile lokale Registry-ID, keine MAC-/IP-/Seriennummer; Umbenennen ändert die ID nicht. Ein neu angelegter Registry-Geräteeintrag kann eine neue ID bekommen.
-
-Reparaturen erscheinen ohne weitere Freigabe nur mit ihrer technischen ID. **Reparaturtitel und -beschreibungen übertragen** (ab 0.5.0, standardmäßig aus) sendet zusätzlich die Texte in der Systemsprache von Home Assistant. Sie können Namen von Entitäten, Automationen, Dashboards oder Backup-Zielen enthalten. Linkziele und Internetadressen werden vor dem Versand entfernt; Texte sind auf 120 bzw. 1.000 Zeichen begrenzt. **Zuerst den HA-Monitor-Server aktualisieren:** Ein Server ohne Unterstützung für Reparaturbeschreibungen weist den gesamten Health-Bericht mit HTTP 422 ab. Ohne diese Freigabe bleibt die Übertragung zu älteren Servern unverändert.
-
-Quell- und Entitäts-IDs können ebenfalls private Informationen enthalten; nur ausdrücklich freigegebene Bereiche und Entitäten wählen. Keine Logs, Zugangsdaten, HA-Attribute oder Backup-Inhalte verlassen HA. Es entstehen keine neuen lokalen Sensoren oder künstlichen Gesundheitswerte.
-
-Der Bericht enthält höchstens **100 Reparaturen, 256 Config Entries, 1.000 Entitäten und 262.144 Bytes**. Überschreitungen ergeben einen deterministischen Teilbestand mit `coverage: partial` und bekannter Gesamtzahl bzw. null. Ein eigener begrenzter Retry-Puffer und Backoff lassen Heartbeats und Snapshot v2 unabhängig weiterlaufen. Details zu Quellen, Backup-Grenzen, Datenschutz und Tests: [Health-Erfassung](docs/HEALTH_COLLECTION.md).
-
-## Sicherheit (Sprint 7a, ab 0.6.0)
-
-Unter **Konfigurieren → Security-Bereiche zur Erfassung und Übertragung** wird jeder Bereich einzeln freigegeben. Standardmäßig ist keiner ausgewählt; dann wird nichts erfasst und nichts gesendet. Freigegebene Bereiche gehen alle **fünf Minuten** an `/api/v1/agents/security`.
-
-| Bereich | Inhalt | Grenze |
+| Option | Standard | Wirkung |
 | --- | --- | --- |
-| Fehlgeschlagene Anmeldungen | Quell-IP, Minute, Art des Zugriffs und Anzahl | Beobachtet ab dem Laden der Integration. Home Assistant meldet auch Anfragen mit abgelaufenem Token als fehlgeschlagen. |
-| IP-Sperren | Adresse und Zeitpunkt der derzeit wirksamen Sperren | Nur bei eingeschalteter IP-Sperre in Home Assistant |
-| Langlebige Tokens | Alter, Ablauf, letzte Nutzung mit IP | Letzte Nutzung **ab Home Assistant 2026.12**; ältere Versionen erfassen sie nicht |
-| Benutzer | Administrator, aktiv, nur lokal, MFA eingerichtet | Ohne Systembenutzer von Home Assistant |
-| Einstellungen | Ergebnis fester Prüfungen (bestanden, nicht bestanden, unbekannt) | Keine Adressen, Netze oder Werte |
+| Übertragung aktivieren | an | Ausgeschaltet pausieren alle Berichte und der Fernzugriff. Der Server zeigt die Instanz dann nach etwa drei Minuten als veraltet. |
+| Monitoring-Snapshots übertragen | aus | Ressourcen, Anzahlen und Updates |
+| Ressourcen zur Übertragung | alle | CPU, RAM und Datenträger einzeln wählbar |
+| Alle gefundenen Update-Quellen übertragen | an | Mit Namen, Versionen und Gerät. Ausgeschaltet nur Core, OS und ausgewählte Quellen. |
+| Supervisor Core-/OS-Updates erfassen | an | Updates von Home Assistant Core und OS |
+| Zusätzliche Update-Quellen zur Übertragung | keine | Auswahl, wenn nicht alle Quellen übertragen werden |
+| Alle Update-Quellen lokal erfassen | an | Zählt auch nicht übertragene Updates im lokalen Sensor |
 
-Benutzer und Tokens erscheinen mit einer pseudonymen Kennung; Namen erfordern zusätzlich **Benutzer- und Tokennamen übertragen**. Tokens, Signaturschlüssel, Header, Request-Inhalte, aufgerufene Adressen und User-Agents werden nie übertragen. **Zuerst den HA-Monitor-Server aktualisieren:** Ein älterer Server antwortet mit HTTP 404; dann stoppt nur diese Übertragung. Details: [Security-Erfassung](docs/SECURITY_COLLECTION.md).
+Die Integration installiert keine Updates.
 
-## Internetverbindungen (Sprint 7b, ab 0.7.0)
+### Health
 
-**Konfigurieren → Ausgehende Internetverbindungen erfassen und übertragen** ist standardmäßig aus. Eingeschaltet meldet die Integration alle **fünf Minuten** an `/api/v1/agents/connections`, mit welchen Zielen im Internet sich Home Assistant Core verbindet: IP-Adressen, Hostname, Port, verursachende Integration, Anzahl je Stunde, erste und letzte Beobachtung und derzeit offene Verbindungen.
-
-- **Nie erfasst:** Ziele im lokalen Netz, URLs, Header, Inhalte und Zugangsdaten. Hostnamen können allerdings Kontokennungen enthalten, zum Beispiel eine persönliche Cloud-Adresse.
-- **Nicht sichtbar:** Add-ons, eigenständige Hilfsprozesse wie `ffmpeg` sowie UDP. Manche Verbindungen haben keinen erkennbaren Hostnamen oder keine erkennbare Integration; sie erscheinen dann ohne diese Angabe.
-- **Technik:** ein lesender Python-Audit-Hook, keine veränderten Funktionen in Home Assistant oder Bibliotheken. Python kann einen solchen Hook nicht entladen: Nach dem Ausschalten bleibt er bis zum nächsten Neustart ohne Funktion geladen.
-
-**Zuerst den HA-Monitor-Server aktualisieren:** Ein älterer Server antwortet mit HTTP 404; dann stoppt nur diese Übertragung. Details und gemessene Last: [Verbindungserfassung](docs/CONNECTION_COLLECTION.md).
-
-## Fernzugriff auf die Weboberfläche (Prototyp, ab 0.8.0)
-
-**Konfigurieren → Fernzugriff auf die Weboberfläche über den Monitor erlauben** ist standardmäßig aus. Eingeschaltet hält die Integration eine ausgehende Verbindung zum Relay des HA-Monitor-Servers offen. Berechtigte Benutzer des Monitors öffnen darüber die Weboberfläche dieses Home Assistant, ohne Portweiterleitung. Eine Sitzung endet nach 30 Minuten.
-
-- **Voraussetzung:** In den HTTP-Einstellungen von Home Assistant ist X-Forwarded-For eingeschaltet und `127.0.0.1` als vertrauenswürdiger Proxy eingetragen.
-- **Anmeldung:** Die Anmeldung mit einem Home-Assistant-Benutzer bleibt nötig. Die Integration prüft jede Freigabe des Monitors selbst.
-- **Vertrauen:** Das Relay entschlüsselt den Datenverkehr und könnte ihn mitlesen oder verändern. Nur mit einem selbst betriebenen Relay im eigenen Netz verwenden.
-- **Nicht möglich:** eigenes TLS-Zertifikat in Home Assistant und Anmeldung über vertrauenswürdige Netzwerke. Der Grund steht dann unter **Reparaturen**.
-- **Beenden:** Ausschalten trennt alle Sitzungen sofort.
-
-Technik und Grenzen: [Fernzugriff](docs/REMOTE_ACCESS.md).
-
-## Verbindungsfehler und Grenzen
-
-| Fehler | Verhalten |
-| --- | --- |
-| Timeout, Netzwerkfehler, 5xx | Exponentieller Backoff mit Jitter: Heartbeats 2,5–900 Sekunden, Monitoring mindestens 15 und höchstens 900 Sekunden ohne längeres `Retry-After`. |
-| 429 | Gültiges `Retry-After` als Mindestwartezeit, unterstützt Sekunden und HTTP-Datum; ohne gültigen Header normaler Backoff. |
-| 401 | Uploads stoppen, Reauthentifizierungsdialog in HA. |
-| 403, 400/413/415/422, unerwarteter Status, ungültige Bestätigung | Betroffenen Uploader stoppen, Hinweis unter **Reparaturen**. Ursache korrigieren und neu laden bzw. neu konfigurieren. |
-| Zertifikatsfehler oder HTTP-Redirect | Uploads stoppen. Zertifikat, Kette, Hostname und Ingress korrigieren. Keine Zertifikatsumgehung und keine Weitergabe von Zugangsdaten an Redirect-Ziele. |
-
-Pairing wird wegen des einmal verwendbaren Codes niemals automatisch wiederholt. Geht eine Pairing-Antwort verloren, einen neuen Code erstellen. Bei `Retry-After` über 24 Stunden stoppt der Sender mit einem Reparaturhinweis, statt früher als angefordert zu senden.
-
-Der Arbeitsspeicherpuffer enthält höchstens 100 Beobachtungen; bei Überlauf wird die älteste verworfen. Beobachtungen über 23 Stunden sowie nach einer rückwärts korrigierten Uhr in der Zukunft liegende Beobachtungen werden verworfen. Event-IDs und Beobachtungsdaten bleiben bei Wiederholungen stabil; nur `sent_at` wird aktualisiert. **Jeder Ingest-Request enthält genau einen Heartbeat im `events`-Array**, auch wenn beim Pairing `max_batch_events: 100` zurückkommt. Dieser Wert ist eine Obergrenze: `PROTOCOL.md` erlaubt 1–100 Events; der Sender bleibt zusätzlich mit dem ursprünglichen Empfänger für genau einen Heartbeat kompatibel. Es werden keine weiteren Eventtypen oder Payload-Felder ergänzt. Die tatsächliche unkomprimierte Bytezahl berücksichtigt die beim Pairing gemeldete Grenze; ist schon ein einzelner Heartbeat zu groß, stoppt der Sender.
-
-Nach Verbindungsausfällen werden wartende Heartbeats einzeln in Beobachtungsreihenfolge bestätigt und aktuelle Beobachtungen ergänzt. Der Rückstau wird mit höchstens 20 Requests pro Minute abgebaut. Laravel kann veraltet anzeigen, bis ein aktueller Heartbeat bestätigt wurde; alte Beobachtungen frischen den Status nicht auf. Bestätigt wird nur eine vollständige, plausibel quittierte Batch. Die Laravel-Deduplizierung schützt bei verlorenen Antworten vor erneutem Speichern. **Kein Exactly-once-Versprechen und kein persistenter Wiederholungspuffer:** Neustart, Neuladen und Optionsänderung verwerfen unbestätigte Daten; danach entsteht ein frischer Heartbeat. Einzelne Entitätszustände und beliebige Attribute werden nicht exportiert. Freigegebene Monitoring-Snapshots verwenden ausschließlich den separaten v2-Endpunkt.
-
-Monitoring hält höchstens zwei eingefrorene Snapshots im Arbeitsspeicher: eine ausstehende und die neueste zusammengefasste Beobachtung. JSON-Serialisierung läuft im HA-Executor. Bei verlorener Bestätigung bleiben UUID, Beobachtungszeit und Inhalt identisch; nur `sent_at` wird erneuert. Neue Messungen ersetzen ausschließlich den neuesten wartenden Snapshot. Nach Wiederherstellung folgt dieser auf die bestätigte ausstehende Beobachtung.
-
-V2 sendet **einen atomaren Snapshot mit 0–4.096 Quellen und höchstens 2.097.152 tatsächlich serialisierten, unkomprimierten Bytes einschließlich Envelope**. Sammlungen über 100 Einträge oder 64 KiB bleiben ein Request. Es gibt keine Chunks oder unabhängig ersetzenden Fragmente. Bei Erreichen der Erfassungsgrenze werden die erfassten Quellen ausdrücklich als `partial` gemeldet. Überschreitet dagegen der serialisierte Request die Bytegrenze, stoppt der Uploader mit `payload_too_large` und einem Reparaturhinweis; der letzte bestätigte Serverstand bleibt erhalten. Auswahl bzw. Metadatenmenge korrigieren und neu laden. Der Reverse Proxy muss das dokumentierte v2-Limit zulassen.
-
-Es gibt höchstens einen Monitoring-Request gleichzeitig und maximal vier Versuche pro Minute. V2 hat eine separate Quote von sechs Requests/Minute pro Instanz und 30/Minute pro Quell-IP; die Heartbeat-Quote wird dadurch nicht belastet. Ein gültiges `Retry-After` bleibt eine Mindestwartezeit.
-
-HTTP 404 am Monitoring-Endpunkt stoppt nur diesen Uploader bis zum Neuladen nach einem kompatiblen Backend-Update. HTTP 409 stoppt ihn wegen widersprüchlicher Wiederverwendung einer Snapshot-ID. Ein Monitoring-Fehler pausiert weder Heartbeats noch lokale Messungen. HTTP 401 auf einem der Endpunkte sperrt beide Uploadpfade und startet Reauthentifizierung; der lokale Datenstand wird weiterhin aktualisiert. Die bereinigte Integrationsdiagnose zeigt Uploadstatus, letzten Erfassungszeitpunkt sowie Erfassungsstatus und Exportauswahl für CPU/RAM/Disk. Damit lassen sich fehlende Erfassungen von blockierten Uploads unterscheiden. Monitoring beeinflusst keine Heartbeat-Zeitpunkte und keine Liveness-Aussage.
-
-Bei HTTP 422 werden höchstens acht bekannte Schema-Feldpfade aus der begrenzten Fehlerantwort in Reparaturen und `monitoring.validation_fields` übernommen, etwa `snapshots.0.updates.items.14.disabled_by`. Antworttexte, abgelehnte Werte und beliebige Fehlerschlüssel bleiben ausgeschlossen. Native HA-Deaktivierungsgründe `hass`, `device` und `config_entry` werden gemäß v2 als `disabled` mit unbekanntem Grund (`disabled_by: null`) übertragen; `user` und `integration` bleiben erhalten. Eine solche Quelle verwirft keine gültigen Messwerte oder Angebote. Wenn die Oberfläche nach einem Update noch „Snapshot v1“ anzeigt, Browseransicht vollständig neu laden; die tatsächliche Schemaversion steht in der Diagnose.
-
-## Entwicklung und Tests
-
-```bash
-python3.14 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install --group dev
-.venv/bin/python -m pip install --group dev -c "$(.venv/bin/python scripts/ha_constraints.py)"
-.venv/bin/pytest
-.venv/bin/ruff check .
-.venv/bin/ruff format --check .
-.venv/bin/python scripts/validate_repository.py
-```
-
-Der zweite Installationsschritt gleicht indirekte Pakete wie `habluetooth` an die Versionen an, die das installierte Home-Assistant-Release selbst festlegt. Ohne ihn installiert pip neuere, mit der Testbibliothek inkompatible Versionen.
-
-Die Tests verwenden echte Home-Assistant-Config-Entries, Flows und Sensorplattformen sowie einen simulierten Laravel-Empfänger über HTTPS mit eigener, ausschließlich in Tests vertrauter CA. OS-Aufrufe und Supervisor-Antworten werden simuliert; getestet werden auch Scope/Nenner, Startup, fehlende Berechtigungen, Registry-Zählregeln, alle vier gemeldeten Updates, sieben Kategorien, vollständige/teilweise Erfassung, 4.096 Quellen, Requests über 64 KiB und das 2-MiB-Limit, feste Retry-Inhalte, 404/409, Coalescing, Uhrkorrektur und parallele Heartbeats bei wartender Erfassung bzw. wartendem Monitoring-HTTP. Sie benötigen keinen echten Laravel-Server. CI führt Tests, Ruff, Paketprüfungen sowie die offiziellen hassfest- und HACS-Actions aus.
-
-Geprüfte Home-Assistant-Versionen:
-
-| Version | Wann | Testbibliothek |
+| Option | Standard | Wirkung |
 | --- | --- | --- |
-| 2026.10.4 (Mindestversion) | jeder Push und Pull Request | `pytest-homeassistant-custom-component` 0.13.375 |
-| 2026.12.4 (festgelegt in `pyproject.toml`) | jeder Push und Pull Request | `pytest-homeassistant` 2026.12.4 |
-| neueste stabile Version und neueste Vorabversion | wöchentlich und auf Knopfdruck (**Actions → Validate → Run workflow**) | `pytest-homeassistant` in der jeweiligen Version |
+| Health-v1-Erfassung und -Übertragung aktivieren | aus | Schaltet die folgenden Bereiche ein |
+| Health-Bereiche | alle | Reparaturen, Integrationsprobleme, nicht verfügbare Entitäten, nativer Backup-Status |
+| Alle aktivierten nicht verfügbaren Entitäten übertragen | aus | Ohne diese Option zählen nur ausgewählte Entitäten |
+| Entitätsauswahl für Nichtverfügbarkeitsmeldungen | keine | Einzelne Entitäten |
+| Entitäten lokalen Geräte-IDs zuordnen | aus | Nötig, um im Monitor nach Gerät zu gruppieren oder zu ignorieren |
+| Integrations-, Entitäts- und Gerätenamen übertragen | aus | Ohne diese Option erscheinen nur technische Kennungen |
+| Reparaturtitel und -beschreibungen übertragen | aus | Texte offener Reparaturen. Internetadressen werden entfernt. |
 
-Am 31.12.2026 liefen die Tests zusätzlich mit 2026.11.0 und der Vorabversion 2027.1.0b0. Schlägt nur der wöchentliche Lauf fehl, hat sich Home Assistant geändert, nicht die Integration. Beim Anheben der festgelegten Version in `pyproject.toml` auch `aiohasupervisor` auf die Version setzen, die `scripts/hassio_requirements.py` ausgibt.
+Der Backup-Status bleibt nach einem Neustart unbekannt, bis Home Assistant ein Backup vollständig ausgeführt hat.
 
-Optionaler Gegencheck gegen den **echten Laravel-Validator** des benachbarten Checkouts (Sail muss bereits laufen):
+### Security
 
-```bash
-HA_MONITOR_LARAVEL_PATH=/home/adrian/ha-monitor .venv/bin/pytest tests/test_laravel_contract.py
-```
+| Option | Standard | Wirkung |
+| --- | --- | --- |
+| Security-Bereiche | keine | Jeder Bereich wird einzeln freigegeben |
+| Benutzer- und Tokennamen übertragen | aus | Ohne diese Option erscheinen pseudonyme Kennungen |
 
-Dieser Test bootet Laravel über Sail und validiert nur die erzeugten Payloads mit `MonitoringSnapshotV2Request` und `HealthReportRequest`; er ruft keinen Controller auf, verwendet keine echten Zugangsdaten und schreibt keine Monitoringdaten. Geprüft werden alle nativen Deaktivierungsgründe, der Startup-Snapshot und eine teilweise Sammlung mit 161 Quellen. Health prüft zusätzlich vollständige/ausgewählte Berichte, den ersten echten Bericht nach dem Start, freigegebene Anzeigenamen/Gerätezuordnungen, Größenüberschreitungen und laufende/erfolgreiche/fehlgeschlagene Backups. Ohne die Umgebungsvariable werden diese optionalen Tests übersprungen.
+- **Fehlgeschlagene Anmeldungen** enthalten Quell-IP, Minute und Anzahl. Home Assistant meldet auch Anfragen mit abgelaufenem Token als fehlgeschlagen.
+- **IP-Sperren** gibt es nur, wenn sie in Home Assistant eingeschaltet sind.
+- **Letzte Nutzung von Tokens** ist erst ab Home Assistant 2026.12 bekannt.
+- Tokens selbst, Header und aufgerufene Adressen werden nie übertragen.
 
-Offizielles hassfest lokal mit Docker:
+### Internetverbindungen
 
-```bash
-docker run --rm -v "$PWD":/github/workspace ghcr.io/home-assistant/hassfest
-```
+**Ausgehende Internetverbindungen erfassen und übertragen** ist standardmäßig aus. Gemeldet werden Hostname, IP-Adressen, Port, verursachende Integration, Anzahl und Zeitpunkte.
 
-Für die HACS-Action muss das GitHub-Repository veröffentlicht und seine Beschreibung, Issues und Topics eingerichtet sein. Repository-Dateien und CI sind vorbereitet; eine Katalogaufnahme ist ein separater Schritt. Vor Releases müssen beide offiziellen Actions erfolgreich sein. Tag und Manifestversion müssen übereinstimmen.
+- Ziele im lokalen Netz, URLs und Inhalte werden nie erfasst. Hostnamen können Kontokennungen enthalten, zum Beispiel eine persönliche Cloud-Adresse.
+- Verbindungen von Add-ons, eigenen Prozessen wie `ffmpeg` und über UDP sind nicht sichtbar.
+- Die Erfassung nutzt einen Python-Audit-Hook. Nach dem Ausschalten bleibt er bis zum nächsten Neustart ohne Funktion geladen.
 
-Manueller Abnahmetest mit einem regulär gültigen HTTPS-Empfänger:
+### Fernzugriff (Prototyp)
 
-1. Koppeln; Laravel-Versionen und Heartbeat-Zeitpunkte prüfen. Nach etwa 60 Sekunden muss ein weiterer Heartbeat erscheinen.
-2. Empfänger kurz abschalten: HA bleibt bedienbar und zeigt Wiederholungsversuche. Nach Wiederherstellung muss der Puffer abgebaut werden.
-3. Token in Laravel widerrufen: keine weiteren Uploadversuche; in HA mit einem neuen Code erneut authentifizieren.
-4. Übertragung pausieren und fortsetzen. HA neu starten und Integration neu laden; jeweils frische Heartbeats ohne erneute Codeeingabe prüfen.
-5. Monitoring aktivieren, Ressourcen und Update-Quellen wählen. Aktuelle Werte, Scopes sowie Core-/OS-Priorität im Backend prüfen. Lokale Sensoren bei Bedarf aktivieren und mit derselben Beobachtung vergleichen.
-6. Core, Shelly, Immich und Proxmox: alle vier angebotenen Updates einschließlich Rohversionen und Installationsfähigkeit in Laravel prüfen. Eine zusätzlich ausgewählte Quelle deaktivieren: v2 muss `partial` und weiterhin die vier gültigen Angebote zeigen. Teil-Anzahlen als Untergrenze prüfen. Container-/Core-Installationen auf ihre tatsächlich sichtbaren Messbereiche prüfen.
-7. Integration deaktivieren/entfernen: keine weiteren Uploads oder Erfassungsaufgaben. Serverseitigen Widerruf bei Bedarf separat ausführen.
+**Fernzugriff auf die Weboberfläche über den Monitor erlauben** ist standardmäßig aus. Eingeschaltet hält die Integration eine ausgehende Verbindung zum Relay des Servers offen. Berechtigte Benutzer des Monitors können darüber die Weboberfläche öffnen. Die Anmeldung mit einem Home-Assistant-Benutzer bleibt nötig, und eine Sitzung endet nach 30 Minuten.
 
-## Architektur
+- Der Server muss für den Fernzugriff eingerichtet sein.
+- In den HTTP-Einstellungen von Home Assistant muss X-Forwarded-For eingeschaltet und `127.0.0.1` als vertrauenswürdiger Proxy eingetragen sein.
+- Ein eigenes TLS-Zertifikat in Home Assistant und die Anmeldung über vertrauenswürdige Netzwerke werden nicht unterstützt.
+- Ausschalten trennt alle Sitzungen sofort.
 
-`collectors.py` erfasst Ressourcen und Inventarsummen; `updates.py` hält das lokale Update-Inventar und die v2-Projektion. Datei-/OS-Zugriffe laufen ausschließlich über `hass.async_add_executor_job`. `monitoring.py` hält einen gemeinsamen `DataUpdateCoordinator` als Datenstand für Sensoren; ein eigener HA-Intervalltimer startet alle 60 Sekunden höchstens eine Erfassung, unabhängig von aktiviertem Entitätspolling oder lokalen Sensoren; einzelne Collector-Fehler ersetzen Werte durch Verfügbarkeitszustände. Keine per-Entity-Taskflut, keine Backend-Aufrufe beim Sammeln.
+> [!WARNING]
+> Das Relay entschlüsselt den Datenverkehr und könnte ihn mitlesen oder verändern. Den Fernzugriff nur mit einem selbst betriebenen Relay im eigenen Netz verwenden.
 
-`health_collectors.py` erfasst die vier Health-Bereiche ohne Transport; `health.py` hält die HA-Startfreigabe, einen unabhängigen Fünf-Minuten-Timer und Health-v1-Uploader mit separatem Zustand. `health_history.py` bewahrt ausschließlich bestätigte lokale Backup-Metadaten auf und speist keine historischen Werte in aktuelle Reports ein.
+## Sensoren
 
-`sender.py` bleibt der eigenständige Heartbeat-Worker im Runtime-Objekt `entry.runtime_data`. Daran hängt der lokale Monitoring-Coordinator mit einem separaten Uploader. Die Aufgaben warten nicht aufeinander. `client.py` teilt verifiziertes HTTPS, Authentifizierung und Bestätigungsvalidierung zwischen beiden dokumentierten Endpunkten. Plattformen lesen den gemeinsamen Datenstand. Unload beendet Timer, Listener und Entry-gebundene Hintergrundaufgaben; ein bereits im Betriebssystem laufender Executor-Aufruf kann durch Python nicht zwangsweise beendet werden.
+| Sensor | Anfangs aktiv |
+| --- | --- |
+| Übertragungsstatus, Letzter bestätigter Heartbeat, Ausstehende Heartbeats | ja |
+| CPU-Auslastung, RAM-Auslastung, HA-Datenpartition belegt | nein |
+| Entitäten, Geräte, Automationen, Szenen, Integrationen | nein |
+| Verfügbare Updates | nein |
 
-Die Implementierung nutzt öffentliche HA-APIs und psutil, orientiert an [System Monitor](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/components/systemmonitor/coordinator.py), [Supervisor-Update-Entitäten](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/components/hassio/update.py), [HA Async-Richtlinien](https://contributors.home-assistant.io/core/internals/asyncio/) und [DataUpdateCoordinator](https://contributors.home-assistant.io/core/integrations/fetching-data/). Es wurde kein HA-Quellcode übernommen. Die verwendete Bibliothek [psutil](https://github.com/giampaolo/psutil/blob/master/LICENSE) steht unter BSD-3-Clause; sie wird als Abhängigkeit eingebunden, nicht vendort.
+Die Sensoren zeigen lokale Werte, auch wenn deren Übertragung ausgeschaltet ist. CPU und RAM beziehen sich auf das System, das Home Assistant sieht, nicht auf den Home-Assistant-Prozess. Das gilt auch in einem Container.
 
-Weitere Grundlagen: [HA Config Entries](https://contributors.home-assistant.io/core/integrations/config-entries/), [Reauthentifizierung](https://contributors.home-assistant.io/core/integrations/reauth-reconfigure/), [offizielle Validierung](https://contributors.home-assistant.io/marketplace/reference/validation/).
+## Aktualisieren
+
+Zuerst den HA-Monitor-Server aktualisieren, dann die Integration, danach Home Assistant neu starten. Einem älteren Server können Schnittstellen für neue Bereiche fehlen; dann stoppt nur deren Übertragung.
+
+## Fehler beheben
+
+Ursachen gestoppter Übertragungen stehen unter **Einstellungen → System → Reparaturen**. Die herunterladbare Diagnose der Integration enthält keine Zugangsdaten.
+
+| Anzeige | Bedeutung und Lösung |
+| --- | --- |
+| Erneuter Versuch | Server nicht erreichbar oder überlastet. Die Integration versucht es von selbst weiter, mit wachsenden Pausen bis 15 Minuten oder so lange, wie der Server vorgibt. |
+| Authentifizierung erforderlich | Zugang widerrufen. Im Monitor einen neuen Kopplungscode für dieselbe Instanz erzeugen und in Home Assistant eingeben. |
+| Übertragung gestoppt | Zertifikat, Adresse, Reverse Proxy oder Serverversion passt nicht. Ursache beheben und die Integration neu laden. |
+| Pausiert | „Übertragung aktivieren“ ist ausgeschaltet. |
+| Update-Übertragung eingeschränkt, Update-Quellen nicht erreichbar | Einzelne Update-Entitäten sind nicht verfügbar oder nicht freigegeben. Alle übrigen Updates werden weiter gemeldet. |
+
+Eine neue Serveradresse lässt sich über **Neu konfigurieren** mit einem neuen Kopplungscode eintragen. Nicht bestätigte Heartbeats gehen bei einem Neustart verloren.
+
+## Entfernen
+
+Den Eintrag unter **Geräte & Dienste** löschen, danach die Integration im Marketplace oder in HACS deinstallieren. Im Monitor zusätzlich die Kopplung widerrufen. Der Zugang liegt unverschlüsselt in der Konfiguration von Home Assistant und kann deshalb auch in Backups stehen.
+
+## Dokumentation
+
+| Datei | Inhalt |
+| --- | --- |
+| [OPERATION.md](docs/OPERATION.md) | Messwerte, Übertragung, Grenzen und Fehlerverhalten im Detail |
+| [UPDATE_COLLECTION.md](docs/UPDATE_COLLECTION.md) | Erfassung von Updates |
+| [HEALTH_COLLECTION.md](docs/HEALTH_COLLECTION.md) | Reparaturen, Integrationen, Entitäten und Backups (englisch) |
+| [SECURITY_COLLECTION.md](docs/SECURITY_COLLECTION.md) | Sicherheitsdaten (englisch) |
+| [CONNECTION_COLLECTION.md](docs/CONNECTION_COLLECTION.md) | Internetverbindungen und gemessene Last (englisch) |
+| [REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md) | Fernzugriff (englisch) |
+| [PROTOCOL.md](docs/PROTOCOL.md) | Schnittstelle zum Server (englisch) |
+| [HA_INTEGRATION.md](docs/HA_INTEGRATION.md) | Aufbau der Integration (englisch) |
+| [DEVELOPMENT.md](docs/DEVELOPMENT.md) | Tests, geprüfte Home-Assistant-Versionen und Architektur |
+
+Fehler und Wünsche bitte als [Issue](https://github.com/Adrian-RDA/ha-monitor-ha-integration/issues) melden, ohne Zugangsdaten und private Adressen.
+
+## Lizenz
+
+[MIT](LICENSE)
