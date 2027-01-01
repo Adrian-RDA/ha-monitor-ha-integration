@@ -1,6 +1,6 @@
 # Patch management
 
-Implemented in 0.9.0. The [Laravel contract](PROTOCOL.md#patch-v1) describes the endpoint.
+Implemented in 0.9.0, restarts and the release post in 0.10.0. The [Laravel contract](PROTOCOL.md#patch-v1) describes the endpoint.
 
 - The option `patch_categories` is the consent and empty by default. Without it, nothing is sent and nothing is installed. `patch_large` is an additional consent for steps classified as `major` or `unknown`.
 - `patches.py` asks once a minute. The monitor cannot reach Home Assistant on its own.
@@ -8,7 +8,13 @@ Implemented in 0.9.0. The [Laravel contract](PROTOCOL.md#patch-v1) describes the
 - Before the start, the agent claims the order and waits for the confirmation. Until then, the monitor can cancel. Every check runs again afterwards.
 - The record `running` is written to disk before the installation begins. After a restart the agent compares the installed version and never repeats the installation. Order ids are remembered, so a restored monitor database cannot trigger one twice. If this memory cannot be read, patch management stops.
 - The installation is not bound to the config entry. A reload does not cancel it, and the next setup reports the result.
-- At most ten installations start within 24 hours.
+- At most ten orders start within 24 hours.
+
+## Restart
+
+`patch_restart` is a separate consent and off by default. Without it, a restart is refused. With it, the monitor can restart Home Assistant only while something installed waits for it: an update that this agent installed, the restart flag of Home Assistant (`system_state`), or a `restart_required_*` repair of the Marketplace or HACS. A running backup or update prevents it. The action `homeassistant.restart` validates the configuration itself and refuses if it is broken.
+
+The record `running` is on disk before the restart, and the next start reports the success. No report arrives from recovery mode, because custom integrations are not loaded there; the monitor then closes the order as unknown after two hours.
 
 ## Backup
 
@@ -24,6 +30,8 @@ The installed version decides, not the end of the action. It may take up to 30 m
 | `backup_failed`, `backup_not_configured`, `version_changed` | failed | not installed |
 | `install_failed` | failed | the action reported an error and the version did not change |
 | `version_unchanged` | failed | no error, but the version did not change |
+| `restart_not_allowed`, `restart_not_needed` | refused | no consent, or nothing waits for a restart |
+| `restart_failed` | failed | Home Assistant refused the restart or did not stop |
 | `interrupted` | failed | Home Assistant restarted and the version did not change |
 
 ## Size of a step
@@ -33,8 +41,15 @@ The installed version decides, not the end of the action. It may take up to 30 m
 ## Hints about breaking changes
 
 - `repairs`: an active repair has a `breaks_in_ha_version` between the installed and the offered Core version. This installation uses something that stops working.
+- `release`: the release post of a monthly Core release on the way lists something that concerns this installation.
 - `notes`: the release notes provided by the component mention breaking changes.
 - `none`: release notes were read and do not mention any. This proves nothing.
 - `unknown`: there are no release notes.
 
 Release notes are read locally, at most five new ones per minute, and never sent.
+
+### Release post
+
+`release_posts.py` runs only while a monthly release of Core is offered in an approved category. It loads `changelogs/core-<month>.markdown` from the repository of home-assistant.io on raw.githubusercontent.com, follows its link to the release post and reads the section "Backward-incompatible changes". Each entry names its integrations by link, or by its title. Sent are the titles of entries about integrations that are loaded or configured here, and of entries that name none (`general`). The list of used integrations is never sent.
+
+A month that cannot be read, or a section in an unknown form, leaves the result `unknown`. So do more than six months at once. Posts are read again after a day, failures after an hour.

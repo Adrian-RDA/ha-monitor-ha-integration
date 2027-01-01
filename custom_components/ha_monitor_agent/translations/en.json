@@ -69,7 +69,8 @@
           "connections_enabled": "Observe and transmit outgoing internet connections",
           "remote_access": "Allow remote access to the web interface through the monitor",
           "patch_categories": "Install updates requested by the monitor",
-          "patch_large": "Also allow large and unclear version steps"
+          "patch_large": "Also allow large and unclear version steps",
+          "patch_restart": "Allow restarting Home Assistant afterwards"
         },
         "data_description": {
           "health_devices": "Includes stable local device IDs for reported entities. No hardware identifiers or device-outage assertion. Device names also require name approval.",
@@ -79,8 +80,9 @@
           "security_names": "Off by default. Without this approval, users and long-lived tokens appear only with a pseudonymous identifier.",
           "connections_enabled": "Off by default. Every five minutes, sends destination address, hostname, port, count, time and the responsible integration of each internet connection made by Home Assistant Core. Destinations in the local network, URLs, headers and contents are never recorded. Hostnames can contain account identifiers. Uses a Python audit hook; after switching off, it stays loaded without function until the next restart. Requires an HA Monitor server with Connections v1.",
           "remote_access": "Off by default. Keeps an outbound connection to the relay of the HA Monitor server open. Authorized monitor users can open the web interface of this Home Assistant through it; signing in with a Home Assistant user is still required. The relay decrypts the traffic and could read it, so only trust a relay you operate yourself. Switching this off ends all sessions. Requires 127.0.0.1 as a trusted proxy in Home Assistant's HTTP settings.",
-          "patch_categories": "No category is approved by default. Authorised monitor users and the rules in the monitor may then install updates of the selected categories, but only the exact version that Home Assistant offers itself, and at most ten within 24 hours. A backup is always created first, unless one no older than six hours exists. Core and operating system updates restart Home Assistant. Sends names, versions and release note links of the offered updates. Deselecting all categories stops everything that has not begun yet.",
-          "patch_large": "Off by default. Without it, the integration refuses new monthly releases of Home Assistant, steps such as 2.4 to 3.0 and versions that cannot be compared, even if the monitor approves them."
+          "patch_categories": "No category is approved by default. Authorised monitor users and the rules in the monitor may then install updates of the selected categories, but only the exact version that Home Assistant offers itself, and at most ten within 24 hours. A backup is always created first, unless one no older than six hours exists. Core and operating system updates restart Home Assistant. Sends names, versions and release note links of the offered updates. Before a new monthly release of Home Assistant, the public list of breaking changes is loaded from GitHub; only entries about used integrations and general entries are sent to the monitor. Deselecting all categories stops everything that has not begun yet.",
+          "patch_large": "Off by default. Without it, the integration refuses new monthly releases of Home Assistant, steps such as 2.4 to 3.0 and versions that cannot be compared, even if the monitor approves them.",
+          "patch_restart": "Off by default. Allows the monitor to restart Home Assistant, but only while an installed update is waiting for it, for example from HACS. Home Assistant checks the configuration first. Automatic restarts only happen in a maintenance window."
         }
       }
     }
@@ -205,7 +207,7 @@
         "core": "Home Assistant Core",
         "os": "Operating system",
         "addon": "Apps (add-ons)",
-        "hacs": "HACS",
+        "hacs": "HACS / Marketplace",
         "firmware": "Device firmware",
         "other": "Other"
       }
