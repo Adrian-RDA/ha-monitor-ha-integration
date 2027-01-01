@@ -48,6 +48,7 @@ from .const import (
     CONF_PAIRING_CODE,
     CONF_PATCH_CATEGORIES,
     CONF_PATCH_LARGE,
+    CONF_PATCH_RESTART,
     CONF_REMOTE_ACCESS,
     CONF_SECURITY_NAMES,
     CONF_SECURITY_SECTIONS,
@@ -276,6 +277,12 @@ class AgentOptionsFlow(OptionsFlowWithReload):
                     probatio.Required(
                         CONF_PATCH_LARGE,
                         default=self.config_entry.options.get(CONF_PATCH_LARGE, False),
+                    ): bool,
+                    probatio.Required(
+                        CONF_PATCH_RESTART,
+                        default=self.config_entry.options.get(
+                            CONF_PATCH_RESTART, False
+                        ),
                     ): bool,
                     probatio.Required(
                         CONF_EXPORT_METRICS,

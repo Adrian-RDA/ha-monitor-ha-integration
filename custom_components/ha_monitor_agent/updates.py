@@ -357,7 +357,12 @@ def _observe(hass: HomeAssistant, entity_id: str, selected: bool) -> UpdateObser
         if registry and registry.device_id
         else None
     )
-    category = product or {"hassio": "addon", "hacs": "hacs"}.get(source)
+    # Home Assistant 2026.11 took over HACS as its Marketplace.
+    category = product or {
+        "hassio": "addon",
+        "hacs": "hacs",
+        "marketplace": "hacs",
+    }.get(source)
     if category is None:
         device_class = attributes.get("device_class")
         if device_class is None and registry:

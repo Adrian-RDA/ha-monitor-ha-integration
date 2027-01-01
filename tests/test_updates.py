@@ -88,6 +88,7 @@ async def test_discovery_all_products_and_read_only_updates_reach_tls_backend(
         ("supervisor", "hassio", "home_assistant_supervisor_version_latest"),
         ("addon", "hassio", "example_addon_version_latest"),
         ("hacs", "hacs", "hacs_release"),
+        ("hacs", "marketplace", "marketplace_release"),
         ("firmware", "shelly", "shelly_one"),
         ("firmware", "shelly", "shelly_two"),
         ("other", "demo", "manual_one"),
@@ -114,7 +115,7 @@ async def test_discovery_all_products_and_read_only_updates_reach_tls_backend(
     assert monitor.update_inventory.summary()["not_installable"] == 2
     await monitor.uploader.async_send_once()
     sent = backend.monitoring_requests[0][0]["snapshots"][0]["updates"]
-    assert sent["coverage"] == "complete" and len(sent["items"]) == 9
+    assert sent["coverage"] == "complete" and len(sent["items"]) == len(products)
     assert [item["category"] for item in sent["items"][:2]] == ["core", "os"]
     assert len(backend.monitoring_stored) == 1
     assert {item["key"] for item in sent["items"]} == {

@@ -763,7 +763,8 @@ Each stream may have 1 MiB unread per direction; a frame counts at least 256 byt
     "schema_version": 1,
     "instance_id": "8d6bbf0e-35c4-4c0f-9e53-0f3a3f3f8a11",
     "sent_at": "2027-01-01T12:00:01+00:00",
-    "consent": { "categories": ["core", "addon"], "large": false },
+    "consent": { "categories": ["core", "addon"], "large": false, "restart": false },
+    "restart_required": false,
     "offers": [
         {
             "key": "update.esphome_update",
@@ -772,6 +773,7 @@ Each stream may have 1 MiB unread per direction; a frame counts at least 256 byt
             "installed_version": "2026.12.1",
             "version": "2026.12.2",
             "breaking": "none",
+            "affected": [],
             "release_url": null
         }
     ],
@@ -782,7 +784,11 @@ Each stream may have 1 MiB unread per direction; a frame counts at least 256 byt
 - `consent` is authoritative and can only be changed in Home Assistant. The agent enforces it itself. The monitor treats a consent older than five minutes as absent.
 - `categories`: `core`, `os`, `addon`, `hacs`, `firmware`, `other`. The Supervisor updates itself and is not part of this contract.
 - `offers` is the complete list of installable updates in these categories, at most 200. Skipped updates are left out. Versions have up to 256 characters, names as well; `installed_version` and `release_url` (HTTPS, up to 512 characters) may be null.
-- `breaking`: `repairs`, `notes`, `none` or `unknown`. `none` means that release notes mention nothing, not that nothing breaks.
+- `breaking`: `repairs`, `release`, `notes`, `none` or `unknown`. `none` means that nothing was found, not that nothing breaks. `release` is only used for Core and means that `affected` is not empty.
+- `affected`: up to 50 entries of the public release posts between the installed and the offered Core release, each with `version` (`2027.1`), `title` (up to 120 characters) and `general`. An entry is sent if it names an integration used here, or none at all (`general`).
+- `consent.restart` allows restarts. `restart_required` says that something installed waits for one.
+
+The fields `consent.restart`, `restart_required` and `affected` and the value `release` exist since integration 0.10.0 and monitor 0.15.0. The monitor treats missing fields as off or empty, so older agents keep working. Monitors before 0.15.0 refuse them: **update the monitor first**.
 
 `report` describes the current order of the agent:
 
@@ -819,5 +825,7 @@ Response:
 | 2    | `claimed` after its own checks              | `start` with the order id if it is still valid. Otherwise the agent drops it. |
 | 3    | `running`                                   | nothing; `claimed` may be repeated if the confirmation was lost               |
 | 4    | `succeeded`, `failed` or `refused` + `code` | `acknowledged` with the order id. Until then the agent repeats the report.    |
+
+An order with the key `homeassistant.restart`, `from_version` null and `to_version` `restart` restarts Home Assistant. It is only sent with `consent.restart` while `restart_required` is true, and refused by the agent otherwise (`restart_not_allowed`, `restart_not_needed`). The agent reports `succeeded` after the next start and `failed` with `restart_failed` if Home Assistant refuses, for example because of an invalid configuration.
 
 Nothing is installed before `start`. An agent never runs the same order id twice. There is at most one open order per instance. `code` is a fixed identifier of up to 64 lowercase letters and underscores, never an error text. Results for unknown orders are acknowledged and ignored, so that an agent cannot get stuck after the monitor was restored from a backup.

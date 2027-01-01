@@ -111,15 +111,17 @@ Der Backup-Status bleibt nach einem Neustart unbekannt, bis Home Assistant ein B
 
 | Option | Standard | Wirkung |
 | --- | --- | --- |
-| Updates auf Anforderung des Monitors installieren | keine Kategorie | Der Monitor darf Updates der gewählten Kategorien starten: Core, Betriebssystem, Apps, HACS, Gerätefirmware, Sonstige |
+| Updates auf Anforderung des Monitors installieren | keine Kategorie | Der Monitor darf Updates der gewählten Kategorien starten: Core, Betriebssystem, Apps, HACS und Marketplace, Gerätefirmware, Sonstige |
 | Dabei auch große und unklare Versionssprünge erlauben | aus | Ohne diesen Haken bleiben neue Monatsversionen von Home Assistant, Sprünge wie 2.4 auf 3.0 und nicht vergleichbare Versionen gesperrt |
+| Home Assistant danach neu starten dürfen | aus | Der Monitor darf Home Assistant neu starten, aber nur, wenn ein installiertes Update darauf wartet |
 
 Die Integration prüft jeden Auftrag selbst:
 
 - Installiert wird nur genau die Version, die Home Assistant gerade selbst anbietet. Adressen, Dateien oder ältere Versionen kann ein Auftrag nicht enthalten.
-- Vorher entsteht ein Backup, außer ein höchstens sechs Stunden altes ist vorhanden. Schlägt es fehl, wird nichts installiert. Für HACS, Firmware und Sonstige müssen in Home Assistant automatische Backups eingerichtet sein.
+- Vorher entsteht ein Backup, außer ein höchstens sechs Stunden altes ist vorhanden. Schlägt es fehl, wird nichts installiert. Für HACS, Marketplace, Firmware und Sonstige müssen in Home Assistant automatische Backups eingerichtet sein.
 - Es läuft immer nur ein Update, und höchstens zehn starten in 24 Stunden.
-- Core- und Betriebssystem-Updates starten Home Assistant neu. Nach HACS-Updates startet die Integration Home Assistant nicht neu; der Monitor weist darauf hin.
+- Core- und Betriebssystem-Updates starten Home Assistant neu. Nach Updates aus HACS oder dem Marketplace ist oft ein Neustart nötig. Ohne die eigene Freigabe dafür weist der Monitor nur darauf hin.
+- Vor einer neuen Monatsversion von Home Assistant lädt die Integration die öffentliche Liste der Breaking Changes von GitHub. An den Monitor gehen nur Einträge zu genutzten Integrationen und solche ohne Bezug zu einer Integration.
 
 Alle Kategorien abwählen stoppt alles, was noch nicht begonnen hat. Ein automatisches Zurückrollen gibt es nicht. Home Assistant OS kann Korrekturversionen von Core auch selbst automatisch installieren; nur einen der beiden Wege nutzen.
 

@@ -157,7 +157,7 @@ class RemoteOffer:
 
 @dataclass(frozen=True)
 class PatchOrder:
-    """One update to install, exactly as Home Assistant offers it."""
+    """One update to install, exactly as Home Assistant offers it, or a restart."""
 
     id: str
     key: str
@@ -175,7 +175,9 @@ class PatchReply:
     acknowledged: str | None
 
 
-_PATCH_KEY = re.compile(r"update\.[a-z0-9_]{1,240}")
+# The only order that is not an update. Only sent after the consent for restarts.
+RESTART_KEY = "homeassistant.restart"
+_PATCH_KEY = re.compile(r"update\.[a-z0-9_]{1,240}|homeassistant\.restart")
 
 
 def _patch_order(value: Any) -> PatchOrder | None:

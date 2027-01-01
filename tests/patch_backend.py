@@ -12,13 +12,15 @@ def validate_patch(payload):
         "instance_id",
         "sent_at",
         "consent",
+        "restart_required",
         "offers",
         "report",
     }
     consent = payload["consent"]
-    assert set(consent) == {"categories", "large"}
+    assert set(consent) == {"categories", "large", "restart"}
     assert consent["categories"] and set(consent["categories"]) <= CATEGORIES
-    assert type(consent["large"]) is bool
+    assert type(consent["large"]) is type(consent["restart"]) is bool
+    assert type(payload["restart_required"]) is bool
     assert len(payload["offers"]) <= 200
     for offer in payload["offers"]:
         assert set(offer) == {
@@ -28,11 +30,24 @@ def validate_patch(payload):
             "installed_version",
             "version",
             "breaking",
+            "affected",
             "release_url",
         }
         assert re.fullmatch(r"update\.[a-z0-9_]{1,240}", offer["key"])
         assert offer["category"] in consent["categories"]
-        assert offer["breaking"] in {"repairs", "notes", "none", "unknown"}
+        assert offer["breaking"] in {
+            "repairs",
+            "release",
+            "notes",
+            "none",
+            "unknown",
+        }
+        assert len(offer["affected"]) <= 50
+        for change in offer["affected"]:
+            assert set(change) == {"version", "title", "general"}
+            assert re.fullmatch(r"20[0-9]{2}\.[0-9]{1,2}", change["version"])
+            assert 1 <= len(change["title"]) <= 120
+            assert type(change["general"]) is bool
         assert offer["release_url"] is None or offer["release_url"].startswith(
             "https://"
         )

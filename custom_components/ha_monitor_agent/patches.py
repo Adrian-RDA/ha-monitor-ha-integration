@@ -1,8 +1,8 @@
 """Opt-in patch management: install updates which the monitor has ordered.
 
 Switching categories on is the consent. An order can only name an update that Home
-Assistant offers itself, in exactly that version. Every limit is checked here, so a
-compromised monitor cannot widen them.
+Assistant offers itself, in exactly that version, or a restart that a finished update
+is waiting for. Every limit is checked here, so a compromised monitor cannot widen them.
 """
 
 from __future__ import annotations
@@ -18,6 +18,12 @@ from typing import TYPE_CHECKING, Any
 
 from awesomeversion import AwesomeVersion, AwesomeVersionException
 from homeassistant.components.backup.const import DATA_MANAGER
+from homeassistant.components.homeassistant.const import (
+    DOMAIN as HOMEASSISTANT_DOMAIN,
+)
+from homeassistant.components.homeassistant.const import (
+    SERVICE_HOMEASSISTANT_RESTART,
+)
 from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.components.update.const import DATA_COMPONENT
 from homeassistant.core import CoreState, HomeAssistant, callback
@@ -27,7 +33,13 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+try:
+    from homeassistant.helpers import system_state
+except ImportError:  # Older releases of Home Assistant
+    system_state = None
+
 from .client import (
+    RESTART_KEY,
     AgentError,
     AuthenticationError,
     PatchReply,
@@ -43,12 +55,14 @@ from .const import (
     CONF_INSTANCE_ID,
     CONF_PATCH_CATEGORIES,
     CONF_PATCH_LARGE,
+    CONF_PATCH_RESTART,
     DOMAIN,
     MAX_PATCH_BODY_BYTES,
     PATCH_CATEGORIES,
     PATCH_INTERVAL,
     SCHEMA_VERSION,
 )
+from .release_posts import ReleasePosts, months_between
 from .updates import UpdateObservation, collect_update_inventory
 from .versions import LARGE, version_step
 
@@ -120,6 +134,8 @@ class PatchRun:
         self.started: list[str] = []
         self.done: list[str] = []
         self.backup_at: str | None = None
+        # Kept in memory only: a restart is what clears it.
+        self.restart_pending = False
         self.task: asyncio.Task[None] | None = None
         self.changed = asyncio.Event()
 
@@ -167,6 +183,8 @@ class PatchRun:
             else None,
         }
         self.done.append(self.order["id"])
+        if state == "succeeded" and self.order.get("restart_required"):
+            self.restart_pending = True
         log = _LOGGER.info if state == "succeeded" else _LOGGER.warning
         log(
             "Update ordered by the monitor %s: %s to %s%s",
@@ -248,6 +266,19 @@ class PatchRun:
         order["restart_required"] = restart_required
         await self.async_verify(0 if error else VERIFY_SECONDS, error)
 
+    async def async_restart(self) -> None:
+        """Home Assistant checks its configuration first and refuses if it is broken."""
+        try:
+            await self.hass.services.async_call(
+                HOMEASSISTANT_DOMAIN, SERVICE_HOMEASSISTANT_RESTART, blocking=True
+            )
+        except Exception as err:
+            _LOGGER.debug("Restart refused: %s", type(err).__name__)
+        else:
+            # The next start reports the success. This task ends with the process.
+            await asyncio.sleep(VERIFY_SECONDS)
+        await self.async_finish("failed", "restart_failed")
+
     async def async_verify(self, seconds: float, error: str | None = None) -> None:
         """Trust the installed version, not the end of the installation call."""
         assert self.order is not None
@@ -284,6 +315,7 @@ class PatchCoordinator:
         self.last_contact: datetime | None = None
         self._run: PatchRun | None = None
         self._notes: dict[tuple[str, str], str] = {}
+        self._posts = ReleasePosts(hass)
         self._start_listener = None
         self._task: asyncio.Task[None] | None = None
         self._stopped = False
@@ -297,6 +329,26 @@ class PatchCoordinator:
     @property
     def large(self) -> bool:
         return self.entry.options.get(CONF_PATCH_LARGE, False)
+
+    @property
+    def restart(self) -> bool:
+        return self.entry.options.get(CONF_PATCH_RESTART, False)
+
+    @property
+    def restart_required(self) -> bool:
+        """Is anything installed that only works after a restart?"""
+        if self._run is not None and self._run.restart_pending:
+            return True
+        if system_state is not None and (
+            system_state.async_get(self.hass).home_assistant_restart_required
+        ):
+            return True
+        return any(
+            domain in {"hacs", "marketplace"}
+            and issue_id.startswith("restart_required_")
+            for (domain, issue_id), issue in ir.async_get(self.hass).issues.items()
+            if issue.active
+        )
 
     @property
     def enabled(self) -> bool:
@@ -350,7 +402,9 @@ class PatchCoordinator:
             run = PatchRun(self.hass, self.entry.entry_id)
             await run.async_load()
             runs[self.entry.entry_id] = run
-            if run.state == "running":
+            if run.state == "running" and run.order["key"] == RESTART_KEY:
+                await run.async_finish("succeeded", None)
+            elif run.state == "running":
                 run.run(
                     run.async_verify(VERIFY_SECONDS, "interrupted"),
                     "HA Monitor update check",
@@ -412,13 +466,21 @@ class PatchCoordinator:
         run = self._run
         offers = self.offers()
         await self._async_read_notes(offers)
+        for offer in offers.values():
+            if months := self._months(offer):
+                await self._posts.async_read(months)
         report = dict(run.order) if run.order else None
         body = encode_payload(
             {
                 "schema_version": SCHEMA_VERSION,
                 "instance_id": self.entry.data[CONF_INSTANCE_ID],
                 "sent_at": dt_util.utcnow().isoformat(),
-                "consent": {"categories": self.categories, "large": self.large},
+                "consent": {
+                    "categories": self.categories,
+                    "large": self.large,
+                    "restart": self.restart,
+                },
+                "restart_required": self.restart_required,
                 "offers": [self._describe(offer) for offer in offers.values()],
                 "report": report
                 and {
@@ -483,6 +545,13 @@ class PatchCoordinator:
         except Refused as err:
             await run.async_finish("refused", str(err))
             return
+        if offer is None:
+            run.order["state"] = "running"
+            run.started.append(dt_util.utcnow().isoformat())
+            await run.async_save()
+            _LOGGER.info("Restarting Home Assistant as ordered by the monitor")
+            run.run(run.async_restart(), "HA Monitor restart")
+            return
         entity = self.hass.data[DATA_COMPONENT].get_entity(run.order["key"])
         run.order["state"] = "running"
         run.started.append(dt_util.utcnow().isoformat())
@@ -502,8 +571,8 @@ class PatchCoordinator:
             "HA Monitor update",
         )
 
-    def _check(self, run: PatchRun) -> Offer:
-        """Every condition that protects this Home Assistant."""
+    def _check(self, run: PatchRun) -> Offer | None:
+        """Every condition that protects this Home Assistant. None stands for a restart."""
         order = run.order
         assert order is not None
         if order["id"] in run.done:
@@ -512,6 +581,11 @@ class PatchCoordinator:
             expires <= dt_util.utcnow()
         ):
             raise Refused("expired")
+        if run.started_since(timedelta(days=1)) >= MAX_PER_DAY:
+            raise Refused("daily_limit")
+        if order["key"] == RESTART_KEY:
+            self._check_restart()
+            return None
         if (offer := self.offers().get(order["key"])) is None:
             raise Refused("not_offered")
         if (
@@ -523,9 +597,19 @@ class PatchCoordinator:
             raise Refused("large_not_allowed")
         if offer.record.in_progress is not False:
             raise Refused("in_progress")
-        if run.started_since(timedelta(days=1)) >= MAX_PER_DAY:
-            raise Refused("daily_limit")
         return offer
+
+    def _check_restart(self) -> None:
+        if not self.restart:
+            raise Refused("restart_not_allowed")
+        if not self.restart_required:
+            raise Refused("restart_not_needed")
+        manager = self.hass.data.get(DATA_MANAGER)
+        if (manager is not None and manager.state != "idle") or any(
+            state.attributes.get("in_progress")
+            for state in self.hass.states.async_all("update")
+        ):
+            raise Refused("in_progress")
 
     @callback
     def offers(self) -> dict[str, Offer]:
@@ -564,6 +648,7 @@ class PatchCoordinator:
             "installed_version": record.installed_version,
             "version": record.latest_version,
             "breaking": self._breaking(offer),
+            "affected": self._affected(offer) or [],
             "release_url": offer.release_url,
         }
 
@@ -572,7 +657,21 @@ class PatchCoordinator:
         record = offer.record
         if record.category == "core" and self._repairs_until(record):
             return "repairs"
+        if (affected := self._affected(offer)) is not None:
+            return "release" if affected else "none"
         return self._notes.get((record.entity_id, record.latest_version), "unknown")
+
+    @staticmethod
+    def _months(offer: Offer) -> list[str] | None:
+        """Monthly releases of Core on the way to the offered version."""
+        record = offer.record
+        if record.category != "core":
+            return None
+        return months_between(record.installed_version, record.latest_version)
+
+    def _affected(self, offer: Offer) -> list[dict[str, Any]] | None:
+        months = self._months(offer)
+        return None if months is None else self._posts.affected(months)
 
     def _repairs_until(self, record: UpdateObservation) -> bool:
         """Does this installation use something that stops working on the way?"""

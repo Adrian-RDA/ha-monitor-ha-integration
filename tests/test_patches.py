@@ -11,16 +11,19 @@ from uuid import uuid4
 from homeassistant.components.backup.const import DATA_MANAGER
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
 from homeassistant.components.update.const import DATA_COMPONENT
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.ha_monitor_agent import patches
+from custom_components.ha_monitor_agent.client import RESTART_KEY
 from custom_components.ha_monitor_agent.const import DOMAIN
 from custom_components.ha_monitor_agent.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.ha_monitor_agent.release_posts import ReleasePosts
 from custom_components.ha_monitor_agent.versions import version_step
 
 KEY = "update.example"
@@ -57,6 +60,12 @@ class Component(UpdateEntity):
 
     async def async_release_notes(self):
         return self.notes
+
+
+class NeedsRestart(Component):
+    """Only newer releases of Home Assistant know this property themselves."""
+
+    restart_required = True
 
 
 class Monitor:
@@ -111,6 +120,7 @@ def quick():
         patch.object(patches, "BACKOFF_BASE", 0.01),
         patch.object(patches, "VERIFY_SECONDS", 0.1),
         patch.object(patches, "VERIFY_POLL_SECONDS", 0.01),
+        patch.object(ReleasePosts, "_async_text", return_value=None),
     ):
         yield
 
@@ -274,6 +284,7 @@ class Backups:
         )
         self.config = SimpleNamespace(data=self.data)
         self.calls = 0
+        self.state = "idle"
         self.error = None
         self.completes = True
         hass.data[DATA_MANAGER] = self
@@ -462,3 +473,128 @@ async def test_removing_the_entry_deletes_the_memory(
     assert key in hass_storage
     await hass.config_entries.async_remove(entry.entry_id)
     assert key not in hass_storage
+
+
+@pytest.mark.parametrize("used", [True, False])
+async def test_release_post_counts_for_used_integrations(
+    hass, backend, entry, monitor, entity_registry, used
+):
+    registered = entity_registry.async_get_or_create(
+        "update", "hassio", "home_assistant_core_version_latest"
+    )
+    hass.states.async_set(
+        registered.entity_id,
+        "on",
+        {
+            "installed_version": "2026.12.4",
+            "latest_version": "2027.1.0",
+            "supported_features": 11,
+            "in_progress": False,
+        },
+    )
+    if used:
+        hass.config.components.add("mqtt")
+    changelog = "[Release notes](/blog/2027/01/06/release-20271/)"
+    post = """
+## Backward-incompatible changes
+
+{% details "MQTT" %}
+[MQTT documentation]: /integrations/mqtt/
+{% enddetails %}
+"""
+    with patch.object(ReleasePosts, "_async_text", side_effect=[changelog, post]):
+        await start(hass, entry, patch_categories=["core"])
+        await until(lambda: backend.patch_requests)
+    offer = backend.patch_requests[0]["offers"][0]
+    assert offer["breaking"] == ("release" if used else "none")
+    assert offer["affected"] == (
+        [{"version": "2027.1", "title": "MQTT", "general": False}] if used else []
+    )
+
+
+def restart_order(monitor):
+    return monitor.place(key=RESTART_KEY, from_version=None, to_version="restart")
+
+
+def need_restart(hass, domain="hacs"):
+    ir.async_create_issue(
+        hass,
+        domain,
+        "restart_required_1_v2",
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="restart_required",
+    )
+
+
+async def test_restart_after_an_update_that_needs_it(hass, backend, entry, monitor):
+    calls = []
+
+    async def restart(call):
+        calls.append(call)
+
+    component = NeedsRestart()
+    monitor.place()
+    await start(hass, entry, component, patch_restart=True)
+    hass.services.async_register("homeassistant", "restart", restart)
+    # Without the own flag of a release that does not know this property yet.
+    with patch.object(patches, "system_state", None):
+        assert backend.patch_requests[0]["restart_required"] is False
+        assert await monitor.wait() == ("succeeded", None)
+        await until(lambda: backend.patch_requests[-1]["restart_required"])
+        restart_order(monitor)
+        await until(lambda: calls)
+        # It did not end, so this is a failure and not repeated.
+        assert await monitor.wait() == ("failed", "restart_failed")
+    assert len(calls) == 1
+
+
+async def test_restart_is_reported_by_the_next_start(
+    hass, hass_storage, entry, monitor
+):
+    order = restart_order(monitor)
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.patches"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.patches",
+        "data": {
+            "order": {**order, "state": "running"},
+            "started": [dt_util.utcnow().isoformat()],
+            "done": [],
+            "backup_at": None,
+        },
+    }
+    await start(hass, entry, Component(), patch_restart=True)
+    assert await monitor.wait() == ("succeeded", None)
+
+
+@pytest.mark.parametrize(
+    ("options", "needed", "busy", "code"),
+    [
+        ({}, True, False, "restart_not_allowed"),
+        ({"patch_restart": True}, False, False, "restart_not_needed"),
+        ({"patch_restart": True}, True, True, "in_progress"),
+    ],
+)
+async def test_restart_is_refused(hass, entry, monitor, options, needed, busy, code):
+    calls = []
+    hass.services.async_register("homeassistant", "restart", calls.append)
+    if needed:
+        need_restart(hass)
+    backups = Backups(hass)
+    backups.state = "create_backup" if busy else "idle"
+    restart_order(monitor)
+    await start(hass, entry, Component(), **options)
+    assert await monitor.wait() == ("refused", code)
+    assert not calls
+
+
+async def test_broken_configuration_prevents_the_restart(hass, entry, monitor):
+    async def restart(_call):
+        raise HomeAssistantError("secret path")
+
+    hass.services.async_register("homeassistant", "restart", restart)
+    need_restart(hass, "marketplace")
+    restart_order(monitor)
+    await start(hass, entry, Component(), patch_restart=True)
+    assert await monitor.wait() == ("failed", "restart_failed")

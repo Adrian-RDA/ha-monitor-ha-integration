@@ -125,6 +125,8 @@ async def async_get_config_entry_diagnostics(
             "enabled": patches.enabled,
             "categories": patches.categories,
             "large": patches.large,
+            "restart": patches.restart,
+            "restart_required": patches.restart_required,
             "status": patches.status,
             "last_error": patches.last_error,
             "last_contact": patches.last_contact,
