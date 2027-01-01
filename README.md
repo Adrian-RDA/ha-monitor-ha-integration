@@ -20,6 +20,7 @@ Nach der Einrichtung sendet die Integration nur einen Heartbeat pro Minute: Kenn
 | Health | Reparaturen, fehlerhafte Integrationen, nicht verfügbare Entitäten, Status der Backups | 5 Minuten |
 | Security | fehlgeschlagene Anmeldungen, IP-Sperren, langlebige Tokens, Benutzer und MFA, unsichere Einstellungen | 5 Minuten |
 | Internetverbindungen | Ziele, zu denen Home Assistant Core Verbindungen aufbaut | 5 Minuten |
+| Patch-Management | angebotene Updates der freigegebenen Kategorien, Ergebnis der Installationen | 1 Minute |
 | Fernzugriff (Prototyp) | Weboberfläche dieses Home Assistant aus dem Monitor öffnen | bei Bedarf |
 
 Zugangsdaten, Logs, Backup-Inhalte und beliebige Entitätszustände werden nicht übertragen. Für den Fernzugriff gilt das nicht: Dort läuft die geöffnete Weboberfläche samt Anmeldung über das Relay.
@@ -70,7 +71,7 @@ Alle Optionen stehen unter **Konfigurieren**. Eine Änderung lädt die Integrati
 | Zusätzliche Update-Quellen zur Übertragung | keine | Auswahl, wenn nicht alle Quellen übertragen werden |
 | Alle Update-Quellen lokal erfassen | an | Zählt auch nicht übertragene Updates im lokalen Sensor |
 
-Die Integration installiert keine Updates.
+Diese Optionen melden Updates nur. Installiert wird ausschließlich mit der Freigabe unter [Patch-Management](#patch-management).
 
 ### Health
 
@@ -105,6 +106,22 @@ Der Backup-Status bleibt nach einem Neustart unbekannt, bis Home Assistant ein B
 - Ziele im lokalen Netz, URLs und Inhalte werden nie erfasst. Hostnamen können Kontokennungen enthalten, zum Beispiel eine persönliche Cloud-Adresse.
 - Verbindungen von Add-ons, eigenen Prozessen wie `ffmpeg` und über UDP sind nicht sichtbar.
 - Die Erfassung nutzt einen Python-Audit-Hook. Nach dem Ausschalten bleibt er bis zum nächsten Neustart ohne Funktion geladen.
+
+### Patch-Management
+
+| Option | Standard | Wirkung |
+| --- | --- | --- |
+| Updates auf Anforderung des Monitors installieren | keine Kategorie | Der Monitor darf Updates der gewählten Kategorien starten: Core, Betriebssystem, Apps, HACS, Gerätefirmware, Sonstige |
+| Dabei auch große und unklare Versionssprünge erlauben | aus | Ohne diesen Haken bleiben neue Monatsversionen von Home Assistant, Sprünge wie 2.4 auf 3.0 und nicht vergleichbare Versionen gesperrt |
+
+Die Integration prüft jeden Auftrag selbst:
+
+- Installiert wird nur genau die Version, die Home Assistant gerade selbst anbietet. Adressen, Dateien oder ältere Versionen kann ein Auftrag nicht enthalten.
+- Vorher entsteht ein Backup, außer ein höchstens sechs Stunden altes ist vorhanden. Schlägt es fehl, wird nichts installiert. Für HACS, Firmware und Sonstige müssen in Home Assistant automatische Backups eingerichtet sein.
+- Es läuft immer nur ein Update, und höchstens zehn starten in 24 Stunden.
+- Core- und Betriebssystem-Updates starten Home Assistant neu. Nach HACS-Updates startet die Integration Home Assistant nicht neu; der Monitor weist darauf hin.
+
+Alle Kategorien abwählen stoppt alles, was noch nicht begonnen hat. Ein automatisches Zurückrollen gibt es nicht. Home Assistant OS kann Korrekturversionen von Core auch selbst automatisch installieren; nur einen der beiden Wege nutzen.
 
 ### Fernzugriff (Prototyp)
 
@@ -160,6 +177,7 @@ Den Eintrag unter **Geräte & Dienste** löschen, danach die Integration im Mark
 | [HEALTH_COLLECTION.md](docs/HEALTH_COLLECTION.md) | Reparaturen, Integrationen, Entitäten und Backups (englisch) |
 | [SECURITY_COLLECTION.md](docs/SECURITY_COLLECTION.md) | Sicherheitsdaten (englisch) |
 | [CONNECTION_COLLECTION.md](docs/CONNECTION_COLLECTION.md) | Internetverbindungen und gemessene Last (englisch) |
+| [PATCH_MANAGEMENT.md](docs/PATCH_MANAGEMENT.md) | Ablauf und Prüfungen beim Patch-Management (englisch) |
 | [REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md) | Fernzugriff (englisch) |
 | [PROTOCOL.md](docs/PROTOCOL.md) | Schnittstelle zum Server (englisch) |
 | [HA_INTEGRATION.md](docs/HA_INTEGRATION.md) | Aufbau der Integration (englisch) |

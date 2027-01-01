@@ -22,6 +22,7 @@ from custom_components.ha_monitor_agent.const import DOMAIN
 from . import LEGACY_HARNESS
 from .connections_backend import validate_connections
 from .health_backend import validate_health
+from .patch_backend import validate_patch
 from .security_backend import validate_security
 
 
@@ -185,6 +186,8 @@ class LaravelBackend:
         self.security_requests = []
         self.security_responses = deque()
         self.security_started = asyncio.Event()
+        self.patch_requests = []
+        self.patch_handler = None
         self.remote_requests, self.remote_offer = [], None
         self.relay_handler = None
         self.connections_requests = []
@@ -530,6 +533,31 @@ class LaravelBackend:
             return web.json_response({}, status=404)
         return web.json_response(self.remote_offer)
 
+    async def patch(self, request):
+        """Play the monitor: the test decides, this checks the request."""
+        raw = await request.read()
+        payload = await request.json()
+        assert request.secure and request.content_type == "application/json"
+        assert len(raw) <= 262144
+        assert request.headers["Authorization"] == f"Bearer {self.token}"
+        assert payload["instance_id"] == self.instance_id
+        validate_patch(payload)
+        self.patch_requests.append(payload)
+        if self.patch_handler is None:
+            return web.json_response({}, status=404)
+        reply = self.patch_handler(payload)
+        if isinstance(reply, int):
+            return web.json_response({}, status=reply)
+        return web.json_response(
+            {
+                "schema_version": 1,
+                "order": None,
+                "start": None,
+                "acknowledged": None,
+                **reply,
+            }
+        )
+
     async def relay(self, request):
         return await self.relay_handler(request)
 
@@ -568,6 +596,7 @@ async def backend(hass, socket_enabled):
     app.router.add_post("/api/v1/agents/security", backend.security)
     app.router.add_post("/api/v1/agents/connections", backend.connections)
     app.router.add_post("/api/v1/agents/remote", backend.remote)
+    app.router.add_post("/api/v1/agents/patch", backend.patch)
     app.router.add_get("/.ha-monitor/agent", backend.relay)
     server = TestServer(app, scheme="https")
     await server.start_server(ssl=server_context)

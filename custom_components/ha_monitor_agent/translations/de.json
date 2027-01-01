@@ -67,7 +67,9 @@
           "security_sections": "Security-Bereiche zur Erfassung und Übertragung",
           "security_names": "Benutzer- und Tokennamen übertragen",
           "connections_enabled": "Ausgehende Internetverbindungen erfassen und übertragen",
-          "remote_access": "Fernzugriff auf die Weboberfläche über den Monitor erlauben"
+          "remote_access": "Fernzugriff auf die Weboberfläche über den Monitor erlauben",
+          "patch_categories": "Updates auf Anforderung des Monitors installieren",
+          "patch_large": "Dabei auch große und unklare Versionssprünge erlauben"
         },
         "data_description": {
           "health_devices": "Überträgt stabile, lokale Geräte-IDs der gemeldeten Entitäten. Keine Hardwarekennungen und keine Aussage über einen Geräteausfall. Gerätenamen erfordern zusätzlich die Namensfreigabe.",
@@ -76,7 +78,9 @@
           "security_sections": "Standardmäßig ist kein Bereich freigegeben. Jeder ausgewählte Bereich wird alle fünf Minuten übertragen. Fehlgeschlagene Anmeldungen, IP-Sperren und Tokens enthalten IP-Adressen mit Zeitpunkt. Tokens selbst, Header, Request-Inhalte und aufgerufene Adressen verlassen Home Assistant nie. Erfordert einen HA-Monitor-Server mit Security v1.",
           "security_names": "Standardmäßig aus. Ohne Freigabe erscheinen Benutzer und langlebige Tokens nur mit einer pseudonymen Kennung.",
           "connections_enabled": "Standardmäßig aus. Überträgt alle fünf Minuten Zieladresse, Hostname, Port, Anzahl, Zeitpunkt und die verursachende Integration jeder Internetverbindung von Home Assistant Core. Ziele im lokalen Netz, URLs, Header und Inhalte werden nie erfasst. Hostnamen können Kontokennungen enthalten. Nutzt einen Python-Audit-Hook; nach dem Ausschalten bleibt er bis zum nächsten Neustart ohne Funktion geladen. Erfordert einen HA-Monitor-Server mit Connections v1.",
-          "remote_access": "Standardmäßig aus. Hält eine ausgehende Verbindung zum Relay des HA-Monitor-Servers offen. Berechtigte Monitor-Benutzer können darüber die Weboberfläche dieses Home Assistant öffnen; die Anmeldung mit einem Home-Assistant-Benutzer bleibt nötig. Das Relay entschlüsselt den Datenverkehr und könnte ihn mitlesen, daher nur einem selbst betriebenen Relay vertrauen. Ausschalten beendet alle Sitzungen. Erfordert, dass in den HTTP-Einstellungen von Home Assistant 127.0.0.1 als vertrauenswürdiger Proxy eingetragen ist."
+          "remote_access": "Standardmäßig aus. Hält eine ausgehende Verbindung zum Relay des HA-Monitor-Servers offen. Berechtigte Monitor-Benutzer können darüber die Weboberfläche dieses Home Assistant öffnen; die Anmeldung mit einem Home-Assistant-Benutzer bleibt nötig. Das Relay entschlüsselt den Datenverkehr und könnte ihn mitlesen, daher nur einem selbst betriebenen Relay vertrauen. Ausschalten beendet alle Sitzungen. Erfordert, dass in den HTTP-Einstellungen von Home Assistant 127.0.0.1 als vertrauenswürdiger Proxy eingetragen ist.",
+          "patch_categories": "Standardmäßig ist keine Kategorie freigegeben. Berechtigte Monitor-Benutzer und die Regeln im Monitor dürfen dann Updates der gewählten Kategorien installieren, aber nur genau die Version, die Home Assistant selbst anbietet, und höchstens zehn in 24 Stunden. Vorher entsteht immer ein Backup, außer ein höchstens sechs Stunden altes ist vorhanden. Core- und Betriebssystem-Updates starten Home Assistant neu. Überträgt Namen, Versionen und Links zu den Versionshinweisen der angebotenen Updates. Alle Kategorien abwählen stoppt alles, was noch nicht begonnen hat.",
+          "patch_large": "Standardmäßig aus. Ohne diesen Haken lehnt die Integration neue Monatsversionen von Home Assistant, Sprünge wie 2.4 auf 3.0 und nicht vergleichbare Versionen ab, auch wenn der Monitor sie freigibt."
         }
       }
     }
@@ -165,6 +169,10 @@
     "remote_blocked": {
       "title": "HA Monitor: Fernzugriff ist nicht möglich",
       "description": "Der Fernzugriff ist eingeschaltet, kann aber nicht aufgebaut werden ({reason}). trusted_proxies: In den HTTP-Einstellungen von Home Assistant X-Forwarded-For einschalten und 127.0.0.1 als vertrauenswürdigen Proxy eintragen, danach neu starten. trusted_networks: Die Anmeldung über vertrauenswürdige Netzwerke lässt sich nicht sicher mit dem Fernzugriff kombinieren. local_tls: Home Assistant verwendet selbst ein TLS-Zertifikat, das unterstützt der Fernzugriff noch nicht. server_host: Home Assistant ist nicht über 127.0.0.1 erreichbar. http_404: Der HA-Monitor-Server bietet den Fernzugriff nicht an. Alle anderen Übertragungen laufen unabhängig weiter."
+    },
+    "patch_blocked": {
+      "title": "HA Monitor: Patch-Management ist nicht möglich",
+      "description": "Updates auf Anforderung des Monitors sind freigegeben, aber der Austausch mit dem Server ist gestört ({reason}). http_404: Der HA-Monitor-Server unterstützt das Patch-Management noch nicht. storage_failed: Der lokale Speicher ist nicht lesbar, deshalb wird nichts installiert. Alle anderen Übertragungen laufen unabhängig weiter."
     }
   },
   "selector": {
@@ -190,6 +198,16 @@
         "tokens": "Langlebige Tokens: Alter und letzte Nutzung",
         "users": "Benutzer und MFA-Status",
         "configuration": "Sicherheitsrelevante Einstellungen"
+      }
+    },
+    "patch_categories": {
+      "options": {
+        "core": "Home Assistant Core",
+        "os": "Betriebssystem",
+        "addon": "Apps (Add-ons)",
+        "hacs": "HACS",
+        "firmware": "Gerätefirmware",
+        "other": "Sonstige"
       }
     }
   }

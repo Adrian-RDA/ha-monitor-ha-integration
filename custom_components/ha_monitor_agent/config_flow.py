@@ -46,6 +46,8 @@ from .const import (
     CONF_INSTANCE_ID,
     CONF_MONITORING_ENABLED,
     CONF_PAIRING_CODE,
+    CONF_PATCH_CATEGORIES,
+    CONF_PATCH_LARGE,
     CONF_REMOTE_ACCESS,
     CONF_SECURITY_NAMES,
     CONF_SECURITY_SECTIONS,
@@ -55,6 +57,7 @@ from .const import (
     DOMAIN,
     HEALTH_SECTIONS,
     METRIC_KEYS,
+    PATCH_CATEGORIES,
     SECURITY_SECTIONS,
 )
 
@@ -257,6 +260,22 @@ class AgentOptionsFlow(OptionsFlowWithReload):
                         default=self.config_entry.options.get(
                             CONF_REMOTE_ACCESS, False
                         ),
+                    ): bool,
+                    probatio.Required(
+                        CONF_PATCH_CATEGORIES,
+                        default=self.config_entry.options.get(
+                            CONF_PATCH_CATEGORIES, []
+                        ),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(PATCH_CATEGORIES),
+                            multiple=True,
+                            translation_key="patch_categories",
+                        )
+                    ),
+                    probatio.Required(
+                        CONF_PATCH_LARGE,
+                        default=self.config_entry.options.get(CONF_PATCH_LARGE, False),
                     ): bool,
                     probatio.Required(
                         CONF_EXPORT_METRICS,

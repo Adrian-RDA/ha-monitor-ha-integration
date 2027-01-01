@@ -1,0 +1,630 @@
+"""Opt-in patch management: install updates which the monitor has ordered.
+
+Switching categories on is the consent. An order can only name an update that Home
+Assistant offers itself, in exactly that version. Every limit is checked here, so a
+compromised monitor cannot widen them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import suppress
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+import logging
+import random
+import re
+from typing import TYPE_CHECKING, Any
+
+from awesomeversion import AwesomeVersion, AwesomeVersionException
+from homeassistant.components.backup.const import DATA_MANAGER
+from homeassistant.components.update import UpdateEntityFeature
+from homeassistant.components.update.const import DATA_COMPONENT
+from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
+
+from .client import (
+    AgentError,
+    AuthenticationError,
+    PatchReply,
+    ProtocolError,
+    TransportError,
+    encode_payload,
+)
+from .const import (
+    BACKOFF_BASE,
+    BACKOFF_CAP,
+    CONF_AGENT_TOKEN,
+    CONF_ENABLED,
+    CONF_INSTANCE_ID,
+    CONF_PATCH_CATEGORIES,
+    CONF_PATCH_LARGE,
+    DOMAIN,
+    MAX_PATCH_BODY_BYTES,
+    PATCH_CATEGORIES,
+    PATCH_INTERVAL,
+    SCHEMA_VERSION,
+)
+from .updates import UpdateObservation, collect_update_inventory
+from .versions import LARGE, version_step
+
+if TYPE_CHECKING:
+    from . import AgentConfigEntry
+    from .sender import HeartbeatSender
+
+_LOGGER = logging.getLogger(__name__)
+
+MAX_OFFERS = 200
+MAX_PER_DAY = 10
+MAX_REMEMBERED = 100
+# Several updates in one maintenance window share one backup.
+BACKUP_REUSE = timedelta(hours=6)
+# How long the new version may take to show up, e.g. while a device restarts.
+VERIFY_SECONDS = 1800
+VERIFY_POLL_SECONDS = 5
+# Release notes come from the internet; a few per round are enough.
+NOTES_PER_ROUND = 5
+NOTES_TIMEOUT = 10
+
+_BREAKING = re.compile(
+    r"\bbreaking\b|\bbackwards?[ -]incompatib|\bnot backwards?[ -]compatib",
+    re.IGNORECASE,
+)
+_KEY = re.compile(r"update\.[a-z0-9_]{1,240}")
+_RUNNING: HassKey[dict[str, PatchRun]] = HassKey(f"{DOMAIN}_patch_runs")
+
+
+def patch_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """The memory which prevents that an order runs twice."""
+    return Store(
+        hass, 1, f"{DOMAIN}.{entry_id}.patches", private=True, atomic_writes=True
+    )
+
+
+def _time(value: Any) -> datetime | None:
+    return dt_util.parse_datetime(value) if isinstance(value, str) else None
+
+
+class Refused(Exception):
+    """A fixed code explaining why nothing was installed."""
+
+
+@dataclass(frozen=True, slots=True)
+class Offer:
+    """One update that may be ordered."""
+
+    record: UpdateObservation
+    features: int
+    release_url: str | None
+
+    @property
+    def step(self) -> str:
+        return version_step(
+            self.record.category,
+            self.record.installed_version,
+            self.record.latest_version,
+        )
+
+
+class PatchRun:
+    """The current order. It outlives a reload of the config entry."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self.hass = hass
+        self.store = patch_store(hass, entry_id)
+        self.order: dict[str, Any] | None = None
+        self.started: list[str] = []
+        self.done: list[str] = []
+        self.backup_at: str | None = None
+        self.task: asyncio.Task[None] | None = None
+        self.changed = asyncio.Event()
+
+    async def async_load(self) -> None:
+        data = await self.store.async_load()
+        if data is None:
+            return
+        self.order = data["order"]
+        self.started = data["started"]
+        self.done = data["done"]
+        self.backup_at = data["backup_at"]
+
+    async def async_save(self) -> None:
+        await self.store.async_save(
+            {
+                "order": self.order,
+                "started": self.started,
+                "done": self.done[-MAX_REMEMBERED:],
+                "backup_at": self.backup_at,
+            }
+        )
+
+    @property
+    def state(self) -> str | None:
+        return self.order["state"] if self.order else None
+
+    def started_since(self, period: timedelta) -> int:
+        limit = dt_util.utcnow() - period
+        self.started = [
+            value
+            for value in self.started
+            if (time := _time(value)) is not None and time > limit
+        ]
+        return len(self.started)
+
+    async def async_finish(self, state: str, code: str | None) -> None:
+        """Record the result before the monitor hears about it."""
+        assert self.order is not None
+        current = self.hass.states.get(self.order["key"])
+        self.order |= {
+            "state": state,
+            "code": code,
+            "installed_version": current.attributes.get("installed_version")
+            if current
+            else None,
+        }
+        self.done.append(self.order["id"])
+        log = _LOGGER.info if state == "succeeded" else _LOGGER.warning
+        log(
+            "Update ordered by the monitor %s: %s to %s%s",
+            state,
+            self.order["key"],
+            self.order["to_version"],
+            f" ({code})" if code else "",
+        )
+        try:
+            await self.async_save()
+        finally:
+            self.changed.set()
+
+    async def async_backup(self) -> None:
+        """Create a full backup unless a recent one exists."""
+        now = dt_util.utcnow()
+        if (last := _time(self.backup_at)) is not None and (
+            timedelta() <= now - last < BACKUP_REUSE
+        ):
+            return
+        manager = self.hass.data.get(DATA_MANAGER)
+        if manager is None:
+            raise Refused("backup_not_configured")
+        config = manager.config.data
+        automatic = bool(config.create_backup.agent_ids)
+        completed = config.last_completed_automatic_backup
+        if (
+            automatic
+            and completed is not None
+            and timedelta() <= now - completed < BACKUP_REUSE
+        ):
+            return
+        if not automatic and not self.hass.services.has_service("backup", "create"):
+            raise Refused("backup_not_configured")
+        try:
+            await self.hass.services.async_call(
+                "backup", "create_automatic" if automatic else "create", blocking=True
+            )
+        except Exception as err:
+            raise Refused("backup_failed") from err
+        # An upload to a backup location can fail without an exception.
+        if automatic and (
+            (completed := config.last_completed_automatic_backup) is None
+            or completed < now
+        ):
+            raise Refused("backup_failed")
+        self.backup_at = dt_util.utcnow().isoformat()
+        await self.async_save()
+
+    async def async_execute(self, features: int, restart_required: bool) -> None:
+        """Back up, install and verify. The record already says that it is running."""
+        assert self.order is not None
+        order = self.order
+        data: dict[str, Any] = {"entity_id": order["key"]}
+        try:
+            if features & UpdateEntityFeature.BACKUP:
+                data["backup"] = True
+            else:
+                await self.async_backup()
+            # The offer may have changed while the backup was running.
+            state = self.hass.states.get(order["key"])
+            if (
+                state is None
+                or state.attributes.get("latest_version") != order["to_version"]
+            ):
+                raise Refused("version_changed")
+        except Refused as err:
+            await self.async_finish("failed", str(err))
+            return
+        if features & UpdateEntityFeature.SPECIFIC_VERSION:
+            data["version"] = order["to_version"]
+        error = None
+        try:
+            await self.hass.services.async_call("update", "install", data, True)
+        except Exception as err:
+            # The text can contain paths or addresses, so only the kind is kept.
+            _LOGGER.debug("Update service failed: %s", type(err).__name__)
+            error = "install_failed"
+        order["restart_required"] = restart_required
+        await self.async_verify(0 if error else VERIFY_SECONDS, error)
+
+    async def async_verify(self, seconds: float, error: str | None = None) -> None:
+        """Trust the installed version, not the end of the installation call."""
+        assert self.order is not None
+        end = self.hass.loop.time() + seconds
+        while True:
+            state = self.hass.states.get(self.order["key"])
+            if (
+                state is not None
+                and state.attributes.get("installed_version")
+                == self.order["to_version"]
+            ):
+                await self.async_finish("succeeded", None)
+                return
+            if self.hass.loop.time() >= end:
+                await self.async_finish("failed", error or "version_unchanged")
+                return
+            await asyncio.sleep(VERIFY_POLL_SECONDS)
+
+    @callback
+    def run(self, target: Any, name: str) -> None:
+        # Not bound to the config entry: a reload must not cancel an installation.
+        self.task = self.hass.async_create_background_task(target, name)
+
+
+class PatchCoordinator:
+    """Ask for orders once a minute, check them and report the result."""
+
+    def __init__(
+        self, hass: HomeAssistant, entry: AgentConfigEntry, heartbeat: HeartbeatSender
+    ) -> None:
+        self.hass, self.entry, self.heartbeat = hass, entry, heartbeat
+        self.status = "disabled"
+        self.last_error: str | None = None
+        self.last_contact: datetime | None = None
+        self._run: PatchRun | None = None
+        self._notes: dict[tuple[str, str], str] = {}
+        self._start_listener = None
+        self._task: asyncio.Task[None] | None = None
+        self._stopped = False
+        entry.async_on_unload(self.async_stop)
+
+    @property
+    def categories(self) -> list[str]:
+        chosen = self.entry.options.get(CONF_PATCH_CATEGORIES, [])
+        return [category for category in PATCH_CATEGORIES if category in chosen]
+
+    @property
+    def large(self) -> bool:
+        return self.entry.options.get(CONF_PATCH_LARGE, False)
+
+    @property
+    def enabled(self) -> bool:
+        return self.entry.options.get(CONF_ENABLED, True) and bool(self.categories)
+
+    @property
+    def current(self) -> str | None:
+        return self._run.state if self._run else None
+
+    @callback
+    def async_start(self) -> None:
+        if not self.enabled:
+            self._clear_issue()
+        elif not self._stopped and self._start_listener is None:
+            self.status = "waiting"
+            self._start_listener = async_at_started(self.hass, self._at_started)
+
+    @callback
+    def _at_started(self, _hass: HomeAssistant) -> None:
+        if (
+            self._stopped
+            or self._task is not None
+            or self.hass.state is not CoreState.running
+        ):
+            return
+        self._task = self.entry.async_create_background_task(
+            self.hass, self._async_run(), "HA Monitor patch management"
+        )
+
+    @callback
+    def _clear_issue(self) -> None:
+        ir.async_delete_issue(self.hass, DOMAIN, f"patch_blocked_{self.entry.entry_id}")
+
+    @callback
+    def _block(self, reason: str) -> None:
+        self.status, self.last_error = "blocked", reason
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"patch_blocked_{self.entry.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="patch_blocked",
+            translation_placeholders={"reason": reason},
+        )
+
+    async def _async_resume(self) -> PatchRun:
+        """Pick up the order of a previous setup or of the time before a restart."""
+        runs = self.hass.data.setdefault(_RUNNING, {})
+        if (run := runs.get(self.entry.entry_id)) is None:
+            run = PatchRun(self.hass, self.entry.entry_id)
+            await run.async_load()
+            runs[self.entry.entry_id] = run
+            if run.state == "running":
+                run.run(
+                    run.async_verify(VERIFY_SECONDS, "interrupted"),
+                    "HA Monitor update check",
+                )
+        return run
+
+    async def _async_run(self) -> None:
+        try:
+            self._run = await self._async_resume()
+        except Exception:
+            # Without this memory an order could run twice.
+            _LOGGER.error("Patch management stopped: its storage cannot be read")
+            self._block("storage_failed")
+            return
+        failures = 0
+        while True:
+            delay = float(PATCH_INTERVAL)
+            self._run.changed.clear()
+            try:
+                again = await self.async_exchange()
+            except AuthenticationError:
+                # The heartbeat reports this and starts the reauthentication.
+                self.status, self.last_error = "blocked", "invalid_auth"
+                return
+            except AgentError as err:
+                failures += 1
+                if isinstance(err, ProtocolError):
+                    delay = float(BACKOFF_CAP)
+                    self._block(str(err))
+                else:
+                    self.status, self.last_error = "retrying", str(err)
+                    backoff = min(BACKOFF_CAP, 60 * 2 ** min(failures - 1, 4))
+                    retry_after = (
+                        err.retry_after if isinstance(err, TransportError) else None
+                    )
+                    delay = max(backoff * random.uniform(0.5, 1), retry_after or 0)
+                await asyncio.sleep(delay)
+                continue
+            except Exception:
+                _LOGGER.exception("Patch management failed; it will retry")
+                self.status, self.last_error = "retrying", "internal_error"
+                await asyncio.sleep(BACKOFF_CAP)
+                continue
+            failures = 0
+            self.status, self.last_error = "online", None
+            self.last_contact = dt_util.utcnow()
+            self._clear_issue()
+            if again:
+                await asyncio.sleep(BACKOFF_BASE)
+                continue
+            # A finished installation is reported without waiting for the next minute.
+            with suppress(TimeoutError):
+                async with asyncio.timeout(delay * random.uniform(0.9, 1)):
+                    await self._run.changed.wait()
+
+    async def async_exchange(self) -> bool:
+        """One request. True asks for another one soon, to report a new state."""
+        assert self._run is not None
+        run = self._run
+        offers = self.offers()
+        await self._async_read_notes(offers)
+        report = dict(run.order) if run.order else None
+        body = encode_payload(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "instance_id": self.entry.data[CONF_INSTANCE_ID],
+                "sent_at": dt_util.utcnow().isoformat(),
+                "consent": {"categories": self.categories, "large": self.large},
+                "offers": [self._describe(offer) for offer in offers.values()],
+                "report": report
+                and {
+                    "order_id": report["id"],
+                    "state": report["state"],
+                    "code": report.get("code"),
+                    "installed_version": report.get("installed_version"),
+                    "restart_required": report.get("restart_required", False),
+                },
+            }
+        )
+        if len(body) > MAX_PATCH_BODY_BYTES:
+            raise ProtocolError("payload_too_large")
+        reply = await self.heartbeat.client.async_patch(
+            body, self.entry.data[CONF_AGENT_TOKEN]
+        )
+        return await self._async_follow(run, report, reply)
+
+    async def _async_follow(
+        self, run: PatchRun, report: dict[str, Any] | None, reply: PatchReply
+    ) -> bool:
+        if report is not None:
+            if report["state"] == "claimed":
+                if reply.start != report["id"]:
+                    # Cancelled or expired in the meantime. Nothing has happened yet.
+                    run.order = None
+                    await run.async_save()
+                    return False
+                await self._async_start(run)
+                return True
+            if (
+                report["state"] in {"succeeded", "failed", "refused"}
+                and reply.acknowledged == report["id"]
+            ):
+                run.order = None
+                await run.async_save()
+            if run.order is not None:
+                return False
+        if reply.order is None:
+            return False
+        run.order = {
+            "id": reply.order.id,
+            "key": reply.order.key,
+            "from_version": reply.order.from_version,
+            "to_version": reply.order.to_version,
+            "expires_at": reply.order.expires_at.isoformat(),
+            "state": "claimed",
+        }
+        try:
+            self._check(run)
+        except Refused as err:
+            await run.async_finish("refused", str(err))
+        else:
+            await run.async_save()
+        return True
+
+    async def _async_start(self, run: PatchRun) -> None:
+        """The monitor has confirmed the order. Check again, remember it, begin."""
+        assert run.order is not None
+        try:
+            offer = self._check(run)
+        except Refused as err:
+            await run.async_finish("refused", str(err))
+            return
+        entity = self.hass.data[DATA_COMPONENT].get_entity(run.order["key"])
+        run.order["state"] = "running"
+        run.started.append(dt_util.utcnow().isoformat())
+        # Must be on disk first: the installation may restart Home Assistant.
+        await run.async_save()
+        _LOGGER.info(
+            "Installing an update ordered by the monitor: %s to %s",
+            run.order["key"],
+            run.order["to_version"],
+        )
+        run.run(
+            run.async_execute(
+                offer.features,
+                # Older releases of Home Assistant do not have this property.
+                bool(getattr(entity, "restart_required", False)),
+            ),
+            "HA Monitor update",
+        )
+
+    def _check(self, run: PatchRun) -> Offer:
+        """Every condition that protects this Home Assistant."""
+        order = run.order
+        assert order is not None
+        if order["id"] in run.done:
+            raise Refused("already_processed")
+        if (expires := _time(order["expires_at"])) is None or (
+            expires <= dt_util.utcnow()
+        ):
+            raise Refused("expired")
+        if (offer := self.offers().get(order["key"])) is None:
+            raise Refused("not_offered")
+        if (
+            offer.record.latest_version != order["to_version"]
+            or offer.record.installed_version != order["from_version"]
+        ):
+            raise Refused("version_changed")
+        if offer.step in LARGE and not self.large:
+            raise Refused("large_not_allowed")
+        if offer.record.in_progress is not False:
+            raise Refused("in_progress")
+        if run.started_since(timedelta(days=1)) >= MAX_PER_DAY:
+            raise Refused("daily_limit")
+        return offer
+
+    @callback
+    def offers(self) -> dict[str, Offer]:
+        """Installable updates in the approved categories, as Home Assistant offers them."""
+        categories = self.categories
+        result: dict[str, Offer] = {}
+        inventory = collect_update_inventory(self.hass, True, [], discover=True)
+        for record in inventory.records:
+            if (
+                record.category not in categories
+                or record.availability != "available"
+                or not record.supports_install
+                or record.latest_version is None
+                or not _KEY.fullmatch(record.entity_id)
+                or (state := self.hass.states.get(record.entity_id)) is None
+            ):
+                continue
+            if len(result) == MAX_OFFERS:
+                break
+            url = state.attributes.get("release_url")
+            result[record.entity_id] = Offer(
+                record,
+                state.attributes["supported_features"],
+                url
+                if isinstance(url, str) and re.fullmatch(r"https://[!-~]{1,500}", url)
+                else None,
+            )
+        return result
+
+    def _describe(self, offer: Offer) -> dict[str, Any]:
+        record = offer.record
+        return {
+            "key": record.entity_id,
+            "name": record.name or record.entity_id,
+            "category": record.category,
+            "installed_version": record.installed_version,
+            "version": record.latest_version,
+            "breaking": self._breaking(offer),
+            "release_url": offer.release_url,
+        }
+
+    def _breaking(self, offer: Offer) -> str:
+        """Hints only: "none" means that nothing was found, not that nothing breaks."""
+        record = offer.record
+        if record.category == "core" and self._repairs_until(record):
+            return "repairs"
+        return self._notes.get((record.entity_id, record.latest_version), "unknown")
+
+    def _repairs_until(self, record: UpdateObservation) -> bool:
+        """Does this installation use something that stops working on the way?"""
+        for issue in ir.async_get(self.hass).issues.values():
+            if not issue.active or not issue.breaks_in_ha_version:
+                continue
+            with suppress(AwesomeVersionException):
+                if (
+                    AwesomeVersion(record.installed_version)
+                    < AwesomeVersion(issue.breaks_in_ha_version)
+                    <= AwesomeVersion(record.latest_version)
+                ):
+                    return True
+        return False
+
+    async def _async_read_notes(self, offers: dict[str, Offer]) -> None:
+        """Look for the word in the release notes that the component provides."""
+        wanted = {(key, offer.record.latest_version) for key, offer in offers.items()}
+        self._notes = {
+            key: value for key, value in self._notes.items() if key in wanted
+        }
+        missing = [
+            (key, offer)
+            for key, offer in offers.items()
+            if (key, offer.record.latest_version) not in self._notes
+            # The OS only returns a notice about the reboot.
+            and offer.record.category not in {"core", "os"}
+            and offer.features & UpdateEntityFeature.RELEASE_NOTES
+        ]
+        for key, offer in missing[:NOTES_PER_ROUND]:
+            entity = self.hass.data[DATA_COMPONENT].get_entity(key)
+            text = None
+            if entity is not None:
+                with suppress(Exception):
+                    async with asyncio.timeout(NOTES_TIMEOUT):
+                        text = await entity.async_release_notes()
+            self._notes[key, offer.record.latest_version] = (
+                "unknown"
+                if not isinstance(text, str) or not text.strip()
+                else "notes"
+                if _BREAKING.search(text)
+                else "none"
+            )
+
+    async def async_stop(self) -> None:
+        """Stop asking. A running installation continues and is reported later."""
+        self._stopped = True
+        if self._start_listener is not None:
+            self._start_listener()
+            self._start_listener = None
+        if self._task is not None:
+            self._task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
