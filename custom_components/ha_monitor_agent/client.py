@@ -155,6 +155,48 @@ class RemoteOffer:
     relay_ca: str | None = field(default=None, repr=False)
 
 
+@dataclass(frozen=True)
+class PatchOrder:
+    """One update to install, exactly as Home Assistant offers it."""
+
+    id: str
+    key: str
+    from_version: str | None
+    to_version: str
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class PatchReply:
+    """The next order, the claimed order that may start, the result that was stored."""
+
+    order: PatchOrder | None
+    start: str | None
+    acknowledged: str | None
+
+
+_PATCH_KEY = re.compile(r"update\.[a-z0-9_]{1,240}")
+
+
+def _patch_order(value: Any) -> PatchOrder | None:
+    """Accept nothing but the fixed form of an order."""
+    if value is None:
+        return None
+    try:
+        key, old, new = value["key"], value["from_version"], value["to_version"]
+        if (
+            not _PATCH_KEY.fullmatch(key)
+            or not isinstance(new, str)
+            or not (old is None or isinstance(old, str))
+        ):
+            raise ValueError
+        return PatchOrder(
+            str(UUID(value["id"])), key, old, new, parse_timestamp(value["expires_at"])
+        )
+    except (KeyError, TypeError, ValueError, AttributeError) as err:  # fmt: skip
+        raise ProtocolError("invalid_response") from err
+
+
 def encode_payload(payload: dict[str, Any]) -> bytes:
     """Use the exact same encoding for size checks and transport."""
     return json.dumps(
@@ -260,6 +302,21 @@ class AgentClient:
         ):
             raise ProtocolError("invalid_response")
         return RemoteOffer(normalize_server_url(url), key, ticket, authority)
+
+    async def async_patch(self, body: bytes, token: str) -> PatchReply:
+        """Report offers and the current order, and ask what to do next."""
+        data = await self._async_post("patch", body, token)
+        start, acknowledged = data.get("start"), data.get("acknowledged")
+        if (
+            type(data.get("schema_version")) is not int
+            or data["schema_version"] != SCHEMA_VERSION
+            or not all(
+                value is None or isinstance(value, str)
+                for value in (start, acknowledged)
+            )
+        ):
+            raise ProtocolError("invalid_response")
+        return PatchReply(_patch_order(data.get("order")), start, acknowledged)
 
     async def _async_acknowledge(
         self,

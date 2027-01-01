@@ -753,3 +753,71 @@ Every binary message is one frame: type (1 byte), stream (4 bytes, big-endian), 
 | 12   | `SESSION_END`               | stream 0, both directions: `sid`                                                         |
 
 Each stream may have 1 MiB unread per direction; a frame counts at least 256 bytes. At most 128 streams run at once. `relay/tunnel.py` and `relay/tickets.py` are identical copies of the files in the integration; raise `TUNNEL_VERSION` for incompatible changes.
+
+## Patch v1
+
+`POST /api/v1/agents/patch`, sent by integration 0.9.0 and later, only while at least one category is approved in its options. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 262,144 bytes, 30 rejected credentials/minute per source IP and six requests/minute per instance. The agent asks once a minute and right after a change of state.
+
+```json
+{
+    "schema_version": 1,
+    "instance_id": "8d6bbf0e-35c4-4c0f-9e53-0f3a3f3f8a11",
+    "sent_at": "2027-01-01T12:00:01+00:00",
+    "consent": { "categories": ["core", "addon"], "large": false },
+    "offers": [
+        {
+            "key": "update.esphome_update",
+            "name": "ESPHome",
+            "category": "addon",
+            "installed_version": "2026.12.1",
+            "version": "2026.12.2",
+            "breaking": "none",
+            "release_url": null
+        }
+    ],
+    "report": null
+}
+```
+
+- `consent` is authoritative and can only be changed in Home Assistant. The agent enforces it itself. The monitor treats a consent older than five minutes as absent.
+- `categories`: `core`, `os`, `addon`, `hacs`, `firmware`, `other`. The Supervisor updates itself and is not part of this contract.
+- `offers` is the complete list of installable updates in these categories, at most 200. Skipped updates are left out. Versions have up to 256 characters, names as well; `installed_version` and `release_url` (HTTPS, up to 512 characters) may be null.
+- `breaking`: `repairs`, `notes`, `none` or `unknown`. `none` means that release notes mention nothing, not that nothing breaks.
+
+`report` describes the current order of the agent:
+
+```json
+{
+    "order_id": "0b0f7f5e-6a0c-4c59-9a55-5c0d8f1f2f10",
+    "state": "succeeded",
+    "code": null,
+    "installed_version": "2026.12.2",
+    "restart_required": false
+}
+```
+
+Response:
+
+```json
+{
+    "schema_version": 1,
+    "order": {
+        "id": "0b0f7f5e-6a0c-4c59-9a55-5c0d8f1f2f10",
+        "key": "update.esphome_update",
+        "from_version": "2026.12.1",
+        "to_version": "2026.12.2",
+        "expires_at": "2027-01-01T14:00:00+00:00"
+    },
+    "start": null,
+    "acknowledged": null
+}
+```
+
+| Step | Agent sends                                 | Server answers                                                                |
+| ---- | ------------------------------------------- | ----------------------------------------------------------------------------- |
+| 1    | no report                                   | `order`, or null. An unclaimed order is delivered again.                      |
+| 2    | `claimed` after its own checks              | `start` with the order id if it is still valid. Otherwise the agent drops it. |
+| 3    | `running`                                   | nothing; `claimed` may be repeated if the confirmation was lost               |
+| 4    | `succeeded`, `failed` or `refused` + `code` | `acknowledged` with the order id. Until then the agent repeats the report.    |
+
+Nothing is installed before `start`. An agent never runs the same order id twice. There is at most one open order per instance. `code` is a fixed identifier of up to 64 lowercase letters and underscores, never an error text. Results for unknown orders are acknowledged and ignored, so that an agent cannot get stuck after the monitor was restored from a backup.

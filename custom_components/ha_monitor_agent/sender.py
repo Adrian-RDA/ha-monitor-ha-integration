@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from .connections import ConnectionsCoordinator
     from .health import HealthCoordinator
     from .monitoring import MonitoringCoordinator
+    from .patches import PatchCoordinator
     from .remote import RemoteAccess
     from .security import SecurityCoordinator
 
@@ -81,6 +82,7 @@ class HeartbeatSender:
         self.security: SecurityCoordinator | None = None
         self.connections: ConnectionsCoordinator | None = None
         self.remote: RemoteAccess | None = None
+        self.patches: PatchCoordinator | None = None
 
     @property
     def pending_events(self) -> int:
@@ -134,6 +136,8 @@ class HeartbeatSender:
             await self.connections.async_stop()
         if self.remote is not None:
             await self.remote.async_stop()
+        if self.patches is not None:
+            await self.patches.async_stop()
         self.next_attempt = None
         if self._task is not None:
             self._task.cancel()

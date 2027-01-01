@@ -1,7 +1,7 @@
 """Constants for HA Monitor's outbound agent."""
 
 DOMAIN = "ha_monitor_agent"
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 CONF_SERVER_URL = "server_url"
 CONF_PAIRING_CODE = "pairing_code"
 CONF_AGENT_TOKEN = "agent_token"
@@ -55,3 +55,10 @@ CONNECTIONS_PROCESS_INTERVAL = 60
 MAX_CONNECTIONS_BODY_BYTES = 262_144
 
 CONF_REMOTE_ACCESS = "remote_access"
+
+CONF_PATCH_CATEGORIES = "patch_categories"
+CONF_PATCH_LARGE = "patch_large"
+# The Supervisor updates itself and is left out on purpose.
+PATCH_CATEGORIES = ("core", "os", "addon", "hacs", "firmware", "other")
+PATCH_INTERVAL = 60
+MAX_PATCH_BODY_BYTES = 262_144

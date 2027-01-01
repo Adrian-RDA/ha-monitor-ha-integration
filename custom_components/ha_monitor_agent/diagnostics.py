@@ -119,4 +119,15 @@ async def async_get_config_entry_diagnostics(
             "last_error": remote.last_error,
             "sessions": len(remote.sessions),
         }
+    if sender.patches is not None:
+        patches = sender.patches
+        result["patches"] = {
+            "enabled": patches.enabled,
+            "categories": patches.categories,
+            "large": patches.large,
+            "status": patches.status,
+            "last_error": patches.last_error,
+            "last_contact": patches.last_contact,
+            "order": patches.current,
+        }
     return result
