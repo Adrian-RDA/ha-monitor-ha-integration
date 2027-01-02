@@ -11,11 +11,19 @@ from uuid import uuid4
 from homeassistant.components.backup.const import DATA_MANAGER
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
 from homeassistant.components.update.const import DATA_COMPONENT
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.config_entries import ConfigEntryState, ConfigFlow
+from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    MockModule,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
+)
 
 from custom_components.ha_monitor_agent import patches
 from custom_components.ha_monitor_agent.client import RESTART_KEY
@@ -25,6 +33,8 @@ from custom_components.ha_monitor_agent.diagnostics import (
 )
 from custom_components.ha_monitor_agent.release_posts import ReleasePosts
 from custom_components.ha_monitor_agent.versions import version_step
+
+from . import LEGACY_HARNESS
 
 KEY = "update.example"
 BACKUP = UpdateEntityFeature.INSTALL | UpdateEntityFeature.BACKUP
@@ -598,3 +608,159 @@ async def test_broken_configuration_prevents_the_restart(hass, entry, monitor):
     restart_order(monitor)
     await start(hass, entry, Component(), patch_restart=True)
     assert await monitor.wait() == ("failed", "restart_failed")
+
+
+def action(monitor, kind, target=None, **changes):
+    return monitor.place(
+        key=f"action.{kind}",
+        from_version=None,
+        to_version=kind,
+        target=target,
+        **changes,
+    )
+
+
+async def begin(hass, entry, *actions, **options):
+    """Actions work without any consent for updates."""
+    return await start(
+        hass, entry, patch_categories=[], actions=list(actions), **options
+    )
+
+
+async def test_ordered_backup_is_always_a_new_one(hass, backend, entry, monitor):
+    backups = Backups(hass)
+    backups.data.last_completed_automatic_backup = dt_util.now()
+    action(monitor, "backup")
+    await begin(hass, entry, "backup")
+    assert await monitor.wait() == ("succeeded", None)
+    assert backups.calls == 1
+    request = backend.patch_requests[0]
+    assert request["consent"]["actions"] == ["backup"]
+    assert request["offers"] == request["reloadable"] == []
+    backups.error = RuntimeError("disk")
+    action(monitor, "backup")
+    assert await monitor.wait() == ("failed", "backup_failed")
+
+
+async def test_ordered_restart_needs_no_waiting_update(hass, entry, monitor):
+    calls = []
+
+    async def restart(call):
+        calls.append(call)
+
+    hass.services.async_register("homeassistant", "restart", restart)
+    action(monitor, "restart")
+    await begin(hass, entry, "restart")
+    assert await monitor.wait() == ("failed", "restart_failed")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("kind", "result"),
+    [("restart", ("succeeded", None)), ("backup", ("failed", "interrupted"))],
+)
+async def test_action_after_a_restart(hass, hass_storage, entry, monitor, kind, result):
+    order = action(monitor, kind)
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.patches"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.patches",
+        "data": {
+            "order": {**order, "state": "running"},
+            "started": [],
+            "done": [],
+            "backup_at": None,
+        },
+    }
+    await begin(hass, entry, kind)
+    assert await monitor.wait() == result
+
+
+@pytest.mark.parametrize(
+    ("actions", "kind", "busy", "code"),
+    [
+        (["backup"], "restart", False, "action_not_allowed"),
+        (["reload"], "backup", False, "action_not_allowed"),
+        (["restart"], "restart", True, "in_progress"),
+        (["backup"], "backup", True, "in_progress"),
+        (["reload"], "reload", False, "target_missing"),
+    ],
+)
+async def test_action_is_refused(hass, entry, monitor, actions, kind, busy, code):
+    calls = []
+    hass.services.async_register("homeassistant", "restart", calls.append)
+    backups = Backups(hass)
+    backups.state = "create_backup" if busy else "idle"
+    # Its own entry is never a target.
+    action(monitor, kind, entry.entry_id if kind == "reload" else None)
+    await begin(hass, entry, *actions)
+    assert await monitor.wait() == ("refused", code)
+    assert not calls and not backups.calls
+
+
+async def test_actions_have_a_daily_limit_of_their_own(hass, entry, monitor):
+    Backups(hass)
+    with patch.object(patches, "MAX_ACTIONS_PER_DAY", 1):
+        action(monitor, "backup")
+        await begin(hass, entry, "backup")
+        assert await monitor.wait() == ("succeeded", None)
+        action(monitor, "backup")
+        assert await monitor.wait() == ("refused", "daily_limit")
+
+
+@pytest.fixture
+async def hue(hass):
+    """Another integration whose setup the test controls."""
+    other = MockConfigEntry(domain="hue", title="Flur", entry_id="other")
+    other.setups, other.works, other.hang = 0, True, None
+
+    async def setup(_hass, _entry):
+        other.setups += 1
+        if other.setups > 1 and other.hang:
+            await other.hang.wait()
+        if not other.works:
+            raise ConfigEntryError
+        # Releases differ in the result they expect.
+        return True if LEGACY_HARNESS else None
+
+    async def unload(_hass, _entry):
+        return True if LEGACY_HARNESS else None
+
+    mock_integration(
+        hass,
+        MockModule("hue", async_setup_entry=setup, async_unload_entry=unload),
+    )
+    mock_platform(hass, "hue.config_flow", None)
+    other.add_to_hass(hass)
+    with mock_config_flow("hue", type("Flow", (ConfigFlow,), {})):
+        assert await hass.config_entries.async_setup("other")
+        yield other
+
+
+@pytest.mark.parametrize("names", [True, False])
+async def test_reloads_one_integration(hass, backend, entry, monitor, hue, names):
+    action(monitor, "reload", "other")
+    await begin(hass, entry, "reload", health_names=names)
+    assert await monitor.wait() == ("succeeded", None)
+    assert hue.setups == 2
+    assert backend.patch_requests[0]["reloadable"] == [
+        {"key": "other", "domain": "hue", "name": "Flur" if names else None}
+    ]
+    hue.works = False
+    action(monitor, "reload", "other")
+    assert await monitor.wait() == ("failed", "reload_failed")
+    assert hue.state is ConfigEntryState.SETUP_ERROR
+    # A broken integration is what this is made for.
+    hue.works = True
+    action(monitor, "reload", "other")
+    assert await monitor.wait() == ("succeeded", None)
+
+
+async def test_hanging_reload_does_not_block_other_orders(hass, entry, monitor, hue):
+    hue.hang = asyncio.Event()
+    action(monitor, "reload", "other")
+    with patch.object(patches, "RELOAD_SECONDS", 0.05):
+        await begin(hass, entry, "reload")
+        assert await monitor.wait() == ("failed", "reload_timeout")
+    hue.hang.set()
+    await until(lambda: hue.state is ConfigEntryState.LOADED)

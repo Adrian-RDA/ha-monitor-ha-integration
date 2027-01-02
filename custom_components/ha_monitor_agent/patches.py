@@ -1,8 +1,9 @@
-"""Opt-in patch management: install updates which the monitor has ordered.
+"""Opt-in orders of the monitor: install updates and run a few fixed actions.
 
 Switching categories on is the consent. An order can only name an update that Home
 Assistant offers itself, in exactly that version, or a restart that a finished update
-is waiting for. Every limit is checked here, so a compromised monitor cannot widen them.
+is waiting for. Actions are a backup, a restart and reloading one integration, each with
+a consent of its own. Every limit is checked here, so a compromised monitor cannot widen them.
 """
 
 from __future__ import annotations
@@ -26,6 +27,11 @@ from homeassistant.components.homeassistant.const import (
 )
 from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.components.update.const import DATA_COMPONENT
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    ConfigEntry,
+    ConfigEntryState,
+)
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.start import async_at_started
@@ -39,6 +45,7 @@ except ImportError:  # Older releases of Home Assistant
     system_state = None
 
 from .client import (
+    ACTION_PREFIX,
     RESTART_KEY,
     AgentError,
     AuthenticationError,
@@ -48,9 +55,12 @@ from .client import (
     encode_payload,
 )
 from .const import (
+    ACTIONS,
     BACKOFF_CAP,
+    CONF_ACTIONS,
     CONF_AGENT_TOKEN,
     CONF_ENABLED,
+    CONF_HEALTH_NAMES,
     CONF_INSTANCE_ID,
     CONF_PATCH_CATEGORIES,
     CONF_PATCH_LARGE,
@@ -61,6 +71,7 @@ from .const import (
     PATCH_INTERVAL,
     SCHEMA_VERSION,
 )
+from .health_collectors import approved_name, source_key
 from .release_posts import ReleasePosts, months_between
 from .updates import UpdateObservation, collect_update_inventory
 from .versions import LARGE, version_step
@@ -73,6 +84,10 @@ _LOGGER = logging.getLogger(__name__)
 
 MAX_OFFERS = 200
 MAX_PER_DAY = 10
+MAX_ACTIONS_PER_DAY = 30
+MAX_RELOADABLE = 256
+# A reload that hangs continues, but must not keep other orders waiting forever.
+RELOAD_SECONDS = 300
 MAX_REMEMBERED = 100
 # Several updates in one maintenance window share one backup.
 BACKUP_REUSE = timedelta(hours=6)
@@ -133,6 +148,7 @@ class PatchRun:
         self.store = patch_store(hass, entry_id)
         self.order: dict[str, Any] | None = None
         self.started: list[str] = []
+        self.actions: list[str] = []
         self.done: list[str] = []
         self.backup_at: str | None = None
         # Kept in memory only: a restart is what clears it.
@@ -146,6 +162,8 @@ class PatchRun:
             return
         self.order = data["order"]
         self.started = data["started"]
+        # Missing in files written before 0.13.0.
+        self.actions = data.get("actions", [])
         self.done = data["done"]
         self.backup_at = data["backup_at"]
 
@@ -154,6 +172,7 @@ class PatchRun:
             {
                 "order": self.order,
                 "started": self.started,
+                "actions": self.actions,
                 "done": self.done[-MAX_REMEMBERED:],
                 "backup_at": self.backup_at,
             }
@@ -163,14 +182,27 @@ class PatchRun:
     def state(self) -> str | None:
         return self.order["state"] if self.order else None
 
-    def started_since(self, period: timedelta) -> int:
-        limit = dt_util.utcnow() - period
-        self.started = [
+    @property
+    def is_action(self) -> bool:
+        return self.order is not None and self.order["key"].startswith(ACTION_PREFIX)
+
+    def exhausted(self) -> bool:
+        """Has the limit within 24 hours been reached? Actions have their own."""
+        limit = dt_util.utcnow() - timedelta(days=1)
+        starts = self.actions if self.is_action else self.started
+        starts[:] = [
             value
-            for value in self.started
+            for value in starts
             if (time := _time(value)) is not None and time > limit
         ]
-        return len(self.started)
+        return len(starts) >= (MAX_ACTIONS_PER_DAY if self.is_action else MAX_PER_DAY)
+
+    def begin(self) -> None:
+        assert self.order is not None
+        self.order["state"] = "running"
+        (self.actions if self.is_action else self.started).append(
+            dt_util.utcnow().isoformat()
+        )
 
     async def async_finish(self, state: str, code: str | None) -> None:
         """Record the result before the monitor hears about it."""
@@ -188,7 +220,7 @@ class PatchRun:
             self.restart_pending = True
         log = _LOGGER.info if state == "succeeded" else _LOGGER.warning
         log(
-            "Update ordered by the monitor %s: %s to %s%s",
+            "Order of the monitor %s: %s to %s%s",
             state,
             self.order["key"],
             self.order["to_version"],
@@ -199,11 +231,13 @@ class PatchRun:
         finally:
             self.changed.set()
 
-    async def async_backup(self) -> None:
-        """Create a full backup unless a recent one exists."""
+    async def async_backup(self, *, reuse: bool = True) -> None:
+        """Create a full backup, by default only if there is no recent one."""
         now = dt_util.utcnow()
-        if (last := _time(self.backup_at)) is not None and (
-            timedelta() <= now - last < BACKUP_REUSE
+        if (
+            reuse
+            and (last := _time(self.backup_at)) is not None
+            and (timedelta() <= now - last < BACKUP_REUSE)
         ):
             return
         manager = self.hass.data.get(DATA_MANAGER)
@@ -213,7 +247,8 @@ class PatchRun:
         automatic = bool(config.create_backup.agent_ids)
         completed = config.last_completed_automatic_backup
         if (
-            automatic
+            reuse
+            and automatic
             and completed is not None
             and timedelta() <= now - completed < BACKUP_REUSE
         ):
@@ -266,6 +301,31 @@ class PatchRun:
             error = "install_failed"
         order["restart_required"] = restart_required
         await self.async_verify(0 if error else VERIFY_SECONDS, error)
+
+    async def async_order_backup(self) -> None:
+        try:
+            await self.async_backup(reuse=False)
+        except Refused as err:
+            await self.async_finish("failed", str(err))
+        else:
+            await self.async_finish("succeeded", None)
+
+    async def async_reload(self, entry: ConfigEntry) -> None:
+        """The state afterwards decides, not the end of the call."""
+        task = self.hass.async_create_background_task(
+            self.hass.config_entries.async_reload(entry.entry_id),
+            "HA Monitor integration reload",
+        )
+        await asyncio.wait({task}, timeout=RELOAD_SECONDS)
+        if not task.done():
+            await self.async_finish("failed", "reload_timeout")
+            return
+        if (error := task.exception()) is not None:
+            _LOGGER.debug("Reload failed: %s", type(error).__name__)
+        if entry.state is ConfigEntryState.LOADED and error is None:
+            await self.async_finish("succeeded", None)
+        else:
+            await self.async_finish("failed", "reload_failed")
 
     async def async_restart(self) -> None:
         """Home Assistant checks its configuration first and refuses if it is broken."""
@@ -342,6 +402,32 @@ class PatchCoordinator:
         return self.entry.options.get(CONF_PATCH_RESTART, False)
 
     @property
+    def actions(self) -> list[str]:
+        chosen = self.entry.options.get(CONF_ACTIONS, [])
+        return [action for action in ACTIONS if action in chosen]
+
+    @callback
+    def reloadable(self) -> dict[str, ConfigEntry]:
+        """Integrations that Home Assistant itself would offer to reload."""
+        if "reload" not in self.actions:
+            return {}
+        instance_id = self.entry.data[CONF_INSTANCE_ID]
+        entries = [
+            entry
+            for entry in self.hass.config_entries.async_entries()
+            # Reloading itself would only interrupt the connection to the monitor.
+            if entry.domain != DOMAIN
+            and entry.disabled_by is None
+            and entry.source != SOURCE_IGNORE
+            and entry.state.recoverable
+            and (entry.state is not ConfigEntryState.LOADED or entry.supports_unload)
+        ]
+        return {
+            source_key(entry.entry_id, instance_id): entry
+            for entry in entries[:MAX_RELOADABLE]
+        }
+
+    @property
     def restart_required(self) -> bool:
         """Is anything installed that only works after a restart?"""
         if self._run is not None and self._run.restart_pending:
@@ -359,7 +445,9 @@ class PatchCoordinator:
 
     @property
     def enabled(self) -> bool:
-        return self.entry.options.get(CONF_ENABLED, True) and bool(self.categories)
+        return self.entry.options.get(CONF_ENABLED, True) and bool(
+            self.categories or self.actions
+        )
 
     @property
     def current(self) -> str | None:
@@ -409,8 +497,13 @@ class PatchCoordinator:
             run = PatchRun(self.hass, self.entry.entry_id)
             await run.async_load()
             runs[self.entry.entry_id] = run
-            if run.state == "running" and run.order["key"] == RESTART_KEY:
+            if run.state == "running" and run.order["key"] in {
+                RESTART_KEY,
+                f"{ACTION_PREFIX}restart",
+            }:
                 await run.async_finish("succeeded", None)
+            elif run.state == "running" and run.is_action:
+                await run.async_finish("failed", "interrupted")
             elif run.state == "running":
                 run.run(
                     run.async_verify(VERIFY_SECONDS, "interrupted"),
@@ -486,7 +579,18 @@ class PatchCoordinator:
                     "categories": self.categories,
                     "large": self.large,
                     "restart": self.restart,
+                    "actions": self.actions,
                 },
+                "reloadable": [
+                    {
+                        "key": key,
+                        "domain": entry.domain,
+                        "name": approved_name(entry.title)
+                        if self.entry.options.get(CONF_HEALTH_NAMES, False)
+                        else None,
+                    }
+                    for key, entry in self.reloadable().items()
+                ],
                 "restart_required": self.restart_required,
                 "offers": [self._describe(offer) for offer in offers.values()],
                 "report": report
@@ -533,6 +637,7 @@ class PatchCoordinator:
             "key": reply.order.key,
             "from_version": reply.order.from_version,
             "to_version": reply.order.to_version,
+            "target": reply.order.target,
             "expires_at": reply.order.expires_at.isoformat(),
             "state": "claimed",
         }
@@ -553,15 +658,25 @@ class PatchCoordinator:
             await run.async_finish("refused", str(err))
             return
         if offer is None:
-            run.order["state"] = "running"
-            run.started.append(dt_util.utcnow().isoformat())
+            entry = self.reloadable().get(run.order.get("target") or "")
+            run.begin()
+            # Must be on disk first, so that no restart can repeat the order.
             await run.async_save()
+            action = run.order["key"].removeprefix(ACTION_PREFIX)
+            if action == "backup":
+                _LOGGER.info("Creating a backup as ordered by the monitor")
+                run.run(run.async_order_backup(), "HA Monitor backup")
+                return
+            if action == "reload":
+                assert entry is not None
+                _LOGGER.info("Reloading %s as ordered by the monitor", entry.domain)
+                run.run(run.async_reload(entry), "HA Monitor reload")
+                return
             _LOGGER.info("Restarting Home Assistant as ordered by the monitor")
             run.run(run.async_restart(), "HA Monitor restart")
             return
         entity = self.hass.data[DATA_COMPONENT].get_entity(run.order["key"])
-        run.order["state"] = "running"
-        run.started.append(dt_util.utcnow().isoformat())
+        run.begin()
         # Must be on disk first: the installation may restart Home Assistant.
         await run.async_save()
         _LOGGER.info(
@@ -579,7 +694,7 @@ class PatchCoordinator:
         )
 
     def _check(self, run: PatchRun) -> Offer | None:
-        """Every condition that protects this Home Assistant. None stands for a restart."""
+        """Every condition that protects this Home Assistant. None stands for anything but an update."""
         order = run.order
         assert order is not None
         if order["id"] in run.done:
@@ -588,8 +703,11 @@ class PatchCoordinator:
             expires <= dt_util.utcnow()
         ):
             raise Refused("expired")
-        if run.started_since(timedelta(days=1)) >= MAX_PER_DAY:
+        if run.exhausted():
             raise Refused("daily_limit")
+        if run.is_action:
+            self._check_action(order)
+            return None
         if order["key"] == RESTART_KEY:
             self._check_restart()
             return None
@@ -606,11 +724,23 @@ class PatchCoordinator:
             raise Refused("in_progress")
         return offer
 
+    def _check_action(self, order: dict[str, Any]) -> None:
+        action = order["key"].removeprefix(ACTION_PREFIX)
+        if action not in self.actions:
+            raise Refused("action_not_allowed")
+        if action == "reload" and order["target"] not in self.reloadable():
+            raise Refused("target_missing")
+        self._check_idle()
+
     def _check_restart(self) -> None:
         if not self.restart:
             raise Refused("restart_not_allowed")
         if not self.restart_required:
             raise Refused("restart_not_needed")
+        self._check_idle()
+
+    def _check_idle(self) -> None:
+        """Nothing may disturb a backup or an update."""
         manager = self.hass.data.get(DATA_MANAGER)
         if (manager is not None and manager.state != "idle") or any(
             state.attributes.get("in_progress")

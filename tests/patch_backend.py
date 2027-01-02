@@ -14,11 +14,17 @@ def validate_patch(payload):
         "consent",
         "restart_required",
         "offers",
+        "reloadable",
         "report",
     }
     consent = payload["consent"]
-    assert set(consent) == {"categories", "large", "restart"}
-    assert consent["categories"] and set(consent["categories"]) <= CATEGORIES
+    assert set(consent) == {"categories", "large", "restart", "actions"}
+    assert consent["categories"] or consent["actions"]
+    assert set(consent["categories"]) <= CATEGORIES
+    assert set(consent["actions"]) <= {"backup", "restart", "reload"}
+    assert "reload" in consent["actions"] or not payload["reloadable"]
+    for entry in payload["reloadable"]:
+        assert set(entry) == {"key", "domain", "name"}
     assert type(consent["large"]) is type(consent["restart"]) is bool
     assert type(payload["restart_required"]) is bool
     assert len(payload["offers"]) <= 200

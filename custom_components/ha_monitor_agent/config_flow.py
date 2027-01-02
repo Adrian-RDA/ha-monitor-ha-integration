@@ -31,6 +31,8 @@ from .client import (
     normalize_server_url,
 )
 from .const import (
+    ACTIONS,
+    CONF_ACTIONS,
     CONF_CONNECTIONS_ENABLED,
     CONF_DISCOVER_UPDATES,
     CONF_ENABLED,
@@ -284,6 +286,16 @@ class AgentOptionsFlow(OptionsFlowWithReload):
                             CONF_PATCH_RESTART, False
                         ),
                     ): bool,
+                    probatio.Required(
+                        CONF_ACTIONS,
+                        default=self.config_entry.options.get(CONF_ACTIONS, []),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(ACTIONS),
+                            multiple=True,
+                            translation_key="actions",
+                        )
+                    ),
                     probatio.Required(
                         CONF_EXPORT_METRICS,
                         default=self.config_entry.options.get(
