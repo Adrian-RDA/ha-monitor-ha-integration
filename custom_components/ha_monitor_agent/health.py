@@ -144,7 +144,9 @@ class HealthCoordinator:
         self.hass, self.entry = hass, entry
         self.uploader = HealthUploader(hass, entry, heartbeat)
         self.backup_history = BackupHistory(hass, entry.entry_id)
-        self.backup = BackupCollector(hass, self.backup_history.observed)
+        self.backup = BackupCollector(
+            hass, self.backup_history.observed, self.backup_history.gap
+        )
         self.data: dict[str, Any] | None = None
         self._unsubscribe = None
         self._component_listener = None
@@ -167,7 +169,7 @@ class HealthCoordinator:
         if "backup" in self.entry.options.get(CONF_HEALTH_SECTIONS, HEALTH_SECTIONS):
             self._history_task = self.entry.async_create_background_task(
                 self.hass,
-                self.backup_history.async_load(),
+                self._async_restore_backup(),
                 "HA Monitor backup history load",
                 eager_start=False,
             )
@@ -193,6 +195,11 @@ class HealthCoordinator:
         )
         self._tick(dt_util.utcnow())
         self.uploader.async_start()
+
+    async def _async_restore_backup(self) -> None:
+        await self.backup_history.async_load()
+        if (saved := self.backup_history.resumable) is not None:
+            self.backup.offer(*saved)
 
     @callback
     def _attach_backup(self) -> None:
