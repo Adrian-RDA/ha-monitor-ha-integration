@@ -1,4 +1,4 @@
-# Patch management
+# Patch management and actions
 
 Implemented in 0.9.0, restarts and the release post in 0.10.0. The [Laravel contract](PROTOCOL.md#patch-v1) describes the endpoint.
 
@@ -16,6 +16,14 @@ Implemented in 0.9.0, restarts and the release post in 0.10.0. The [Laravel cont
 
 The record `running` is on disk before the restart, and the next start reports the success. No report arrives from recovery mode, because custom integrations are not loaded there; the monitor then closes the order as unknown after two hours.
 
+## Actions
+
+Since 0.13.0. `actions` holds one consent each for `backup`, `restart` and `reload`, is empty by default and independent of the update categories. Actions use the same orders, checks and memory as updates, and only one order runs at a time. Nothing starts during a backup or an update, and at most 30 actions start within 24 hours.
+
+- `backup` always creates a new backup, in the way described below.
+- `restart` works without a waiting update. Home Assistant validates its configuration first.
+- `reload` accepts one config entry that Home Assistant itself could reload: not disabled, not ignored, and either loaded with support for unloading or in a recoverable error state. This integration excludes itself. The state after the reload decides. A reload that takes longer than five minutes is reported as failed and continues.
+
 ## Backup
 
 Entities with the `BACKUP` feature (Core, OS, apps) create their own backup as part of `update.install`. For everything else the agent runs the automatic backup of Home Assistant, or `backup.create` where no automatic backup is configured and this action exists. A backup of this kind that is no older than six hours is reused. An upload error counts as a failed backup, and nothing is installed.
@@ -32,7 +40,9 @@ The installed version decides, not the end of the action. It may take up to 30 m
 | `version_unchanged` | failed | no error, but the version did not change |
 | `restart_not_allowed`, `restart_not_needed` | refused | no consent, or nothing waits for a restart |
 | `restart_failed` | failed | Home Assistant refused the restart or did not stop |
-| `interrupted` | failed | Home Assistant restarted and the version did not change |
+| `interrupted` | failed | Home Assistant restarted and the version did not change, or during a backup or reload |
+| `action_not_allowed`, `target_missing` | refused | no consent for this action, or the integration cannot be reloaded |
+| `reload_failed`, `reload_timeout` | failed | the integration is not loaded afterwards, or not within five minutes |
 
 ## Size of a step
 

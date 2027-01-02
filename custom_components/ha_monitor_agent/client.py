@@ -157,13 +157,14 @@ class RemoteOffer:
 
 @dataclass(frozen=True)
 class PatchOrder:
-    """One update to install, exactly as Home Assistant offers it, or a restart."""
+    """One update exactly as Home Assistant offers it, a restart, or an action."""
 
     id: str
     key: str
     from_version: str | None
     to_version: str
     expires_at: datetime
+    target: str | None = None
 
 
 @dataclass(frozen=True)
@@ -175,9 +176,12 @@ class PatchReply:
     acknowledged: str | None
 
 
-# The only order that is not an update. Only sent after the consent for restarts.
+# The restart that an installed update waits for. Only sent after the consent for it.
 RESTART_KEY = "homeassistant.restart"
-_PATCH_KEY = re.compile(r"update\.[a-z0-9_]{1,240}|homeassistant\.restart")
+ACTION_PREFIX = "action."
+_PATCH_KEY = re.compile(
+    r"update\.[a-z0-9_]{1,240}|homeassistant\.restart|action\.(backup|restart|reload)"
+)
 
 
 def _patch_order(value: Any) -> PatchOrder | None:
@@ -186,14 +190,21 @@ def _patch_order(value: Any) -> PatchOrder | None:
         return None
     try:
         key, old, new = value["key"], value["from_version"], value["to_version"]
+        target = value.get("target")
         if (
             not _PATCH_KEY.fullmatch(key)
             or not isinstance(new, str)
             or not (old is None or isinstance(old, str))
+            or not (target is None or isinstance(target, str))
         ):
             raise ValueError
         return PatchOrder(
-            str(UUID(value["id"])), key, old, new, parse_timestamp(value["expires_at"])
+            str(UUID(value["id"])),
+            key,
+            old,
+            new,
+            parse_timestamp(value["expires_at"]),
+            target,
         )
     except (KeyError, TypeError, ValueError, AttributeError) as err:  # fmt: skip
         raise ProtocolError("invalid_response") from err

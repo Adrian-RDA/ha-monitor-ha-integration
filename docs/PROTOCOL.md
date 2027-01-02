@@ -696,7 +696,7 @@ Web reads use existing `instances.view` and instance ACLs; hidden instances rema
 
 ## Remote access v1 (prototype)
 
-`POST /api/v1/agents/remote`, sent by integration 0.8.0 and later, only while an option needs the relay: remote access, or since 0.12.0 patch management. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 65,536 bytes, 30 rejected credentials/minute per source IP and six requests/minute per instance.
+`POST /api/v1/agents/remote`, sent by integration 0.8.0 and later, only while an option needs the relay: remote access, or since 0.12.0 patch management and actions. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 65,536 bytes, 30 rejected credentials/minute per source IP and six requests/minute per instance.
 
 ```json
 {
@@ -771,14 +771,19 @@ Each stream may have 1 MiB unread per direction; a frame counts at least 256 byt
 
 ## Patch v1
 
-`POST /api/v1/agents/patch`, sent by integration 0.9.0 and later, only while at least one category is approved in its options. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 262,144 bytes, 30 rejected credentials/minute per source IP and 40 requests/minute per instance. The agent asks once a minute, right after a change of state and when it is notified through the relay.
+`POST /api/v1/agents/patch`, sent by integration 0.9.0 and later, only while at least one category or (since 0.13.0) one action is approved in its options. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 262,144 bytes, 30 rejected credentials/minute per source IP and 40 requests/minute per instance. The agent asks once a minute, right after a change of state and when it is notified through the relay.
 
 ```json
 {
     "schema_version": 1,
     "instance_id": "8d6bbf0e-35c4-4c0f-9e53-0f3a3f3f8a11",
     "sent_at": "2027-01-01T12:00:01+00:00",
-    "consent": { "categories": ["core", "addon"], "large": false, "restart": false },
+    "consent": {
+        "categories": ["core", "addon"],
+        "large": false,
+        "restart": false,
+        "actions": ["reload"]
+    },
     "restart_required": false,
     "offers": [
         {
@@ -792,6 +797,7 @@ Each stream may have 1 MiB unread per direction; a frame counts at least 256 byt
             "release_url": null
         }
     ],
+    "reloadable": [{ "key": "01JABC", "domain": "hue", "name": null }],
     "report": null
 }
 ```
@@ -801,9 +807,13 @@ Each stream may have 1 MiB unread per direction; a frame counts at least 256 byt
 - `offers` is the complete list of installable updates in these categories, at most 200. Skipped updates are left out. Versions have up to 256 characters, names as well; `installed_version` and `release_url` (HTTPS, up to 512 characters) may be null.
 - `breaking`: `repairs`, `release`, `notes`, `none` or `unknown`. `none` means that nothing was found, not that nothing breaks. `release` is only used for Core and means that `affected` is not empty.
 - `affected`: up to 50 entries of the public release posts between the installed and the offered Core release, each with `version` (`2027.1`), `title` (up to 120 characters) and `general`. An entry is sent if it names an integration used here, or none at all (`general`).
-- `consent.restart` allows restarts. `restart_required` says that something installed waits for one.
+- `consent.restart` allows restarts after updates. `restart_required` says that something installed waits for one.
+- `consent.actions`: any of `backup`, `restart` and `reload`, each independent of updates. With an approved action, `categories` may be empty.
+- `reloadable`: up to 256 integrations that can be reloaded, only with the consent `reload`. `key` is the same as in the health report, `name` is null without name approval.
 
 The fields `consent.restart`, `restart_required` and `affected` and the value `release` exist since integration 0.10.0 and monitor 0.15.0. The monitor treats missing fields as off or empty, so older agents keep working. Monitors before 0.15.0 refuse them: **update the monitor first**.
+
+The fields `consent.actions` and `reloadable` exist since integration 0.13.0 and monitor 0.21.0, with the same rule: **update the monitor first**.
 
 `report` describes the current order of the agent:
 
@@ -833,6 +843,8 @@ Response:
     "acknowledged": null
 }
 ```
+
+An action is an order like any other, with the same steps. Its `key` is `action.backup`, `action.restart` or `action.reload`, `to_version` repeats the action, and `target` holds the `key` from `reloadable` or null. Updates have no `target`. Actions expire after ten minutes. They are never created automatically, and a failed one does not pause automatic updates.
 
 | Step | Agent sends                                 | Server answers                                                                |
 | ---- | ------------------------------------------- | ----------------------------------------------------------------------------- |

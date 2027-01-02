@@ -1,7 +1,7 @@
 """Constants for HA Monitor's outbound agent."""
 
 DOMAIN = "ha_monitor_agent"
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 CONF_SERVER_URL = "server_url"
 CONF_PAIRING_CODE = "pairing_code"
 CONF_AGENT_TOKEN = "agent_token"
@@ -59,6 +59,9 @@ CONF_REMOTE_ACCESS = "remote_access"
 CONF_PATCH_CATEGORIES = "patch_categories"
 CONF_PATCH_LARGE = "patch_large"
 CONF_PATCH_RESTART = "patch_restart"
+CONF_ACTIONS = "actions"
+# Independent of updates. Each one is a separate consent.
+ACTIONS = ("backup", "restart", "reload")
 # The Supervisor updates itself and is left out on purpose.
 PATCH_CATEGORIES = ("core", "os", "addon", "hacs", "firmware", "other")
 PATCH_INTERVAL = 60

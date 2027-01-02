@@ -21,6 +21,7 @@ Nach der Einrichtung sendet die Integration nur einen Heartbeat pro Minute: Kenn
 | Security | fehlgeschlagene Anmeldungen, IP-Sperren, langlebige Tokens, Benutzer und MFA, unsichere Einstellungen | 5 Minuten |
 | Internetverbindungen | Ziele, zu denen Home Assistant Core Verbindungen aufbaut | 5 Minuten |
 | Patch-Management | angebotene Updates der freigegebenen Kategorien, Ergebnis der Installationen | 1 Minute |
+| Aktionen | Ergebnis von Backup, Neustart und Neuladen, dafür Liste der Integrationen | 1 Minute |
 | Fernzugriff (Prototyp) | Weboberfläche dieses Home Assistant aus dem Monitor öffnen | bei Bedarf |
 
 Zugangsdaten, Logs, Backup-Inhalte und beliebige Entitätszustände werden nicht übertragen. Für den Fernzugriff gilt das nicht: Dort läuft die geöffnete Weboberfläche samt Anmeldung über das Relay.
@@ -126,6 +127,16 @@ Die Integration prüft jeden Auftrag selbst:
 - Vor einer neuen Monatsversion von Home Assistant lädt die Integration die öffentliche Liste der Breaking Changes von GitHub. An den Monitor gehen nur Einträge zu genutzten Integrationen und solche ohne Bezug zu einer Integration.
 
 Alle Kategorien abwählen stoppt alles, was noch nicht begonnen hat. Ein automatisches Zurückrollen gibt es nicht. Home Assistant OS kann Korrekturversionen von Core auch selbst automatisch installieren; nur einen der beiden Wege nutzen.
+
+### Aktionen
+
+**Diese Aktionen auf Anforderung des Monitors ausführen** ist standardmäßig leer. Jede Aktion wird einzeln erlaubt, unabhängig vom Patch-Management:
+
+- **Backup starten:** erstellt immer ein neues, vollständiges Backup nach den Backup-Einstellungen von Home Assistant.
+- **Home Assistant neu starten:** jederzeit, nicht nur nach Updates. Home Assistant prüft vorher die Konfiguration.
+- **Einzelne Integrationen neu laden:** überträgt dafür Kennung und Domain der eingerichteten Integrationen, Namen nur mit der Namensfreigabe.
+
+Während eines Backups oder Updates startet keine Aktion, und höchstens 30 starten in 24 Stunden. Andere Aktionen kann der Monitor nicht auslösen.
 
 ### Fernzugriff (Prototyp)
 
