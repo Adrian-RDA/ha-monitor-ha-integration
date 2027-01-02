@@ -48,7 +48,6 @@ from .client import (
     encode_payload,
 )
 from .const import (
-    BACKOFF_BASE,
     BACKOFF_CAP,
     CONF_AGENT_TOKEN,
     CONF_ENABLED,
@@ -77,6 +76,8 @@ MAX_PER_DAY = 10
 MAX_REMEMBERED = 100
 # Several updates in one maintenance window share one backup.
 BACKUP_REUSE = timedelta(hours=6)
+# Requests in a row stay within the budget of the monitor, whoever asks for them.
+REQUEST_GAP = 2
 # How long the new version may take to show up, e.g. while a device restarts.
 VERIFY_SECONDS = 1800
 VERIFY_POLL_SECONDS = 5
@@ -304,7 +305,7 @@ class PatchRun:
 
 
 class PatchCoordinator:
-    """Ask for orders once a minute, check them and report the result."""
+    """Ask for orders once a minute or when notified, check them, report the result."""
 
     def __init__(
         self, hass: HomeAssistant, entry: AgentConfigEntry, heartbeat: HeartbeatSender
@@ -320,6 +321,12 @@ class PatchCoordinator:
         self._task: asyncio.Task[None] | None = None
         self._stopped = False
         entry.async_on_unload(self.async_stop)
+
+    @callback
+    def notify(self) -> None:
+        """The monitor has something to do. Ask now instead of within a minute."""
+        if self._run is not None:
+            self._run.changed.set()
 
     @property
     def categories(self) -> list[str]:
@@ -452,8 +459,8 @@ class PatchCoordinator:
             self.status, self.last_error = "online", None
             self.last_contact = dt_util.utcnow()
             self._clear_issue()
+            await asyncio.sleep(REQUEST_GAP)
             if again:
-                await asyncio.sleep(BACKOFF_BASE)
                 continue
             # A finished installation is reported without waiting for the next minute.
             with suppress(TimeoutError):

@@ -115,6 +115,8 @@ Der Backup-Status bleibt nach einem Neustart unbekannt, bis Home Assistant ein B
 | Dabei auch große und unklare Versionssprünge erlauben | aus | Ohne diesen Haken bleiben neue Monatsversionen von Home Assistant, Sprünge wie 2.4 auf 3.0 und nicht vergleichbare Versionen gesperrt |
 | Home Assistant danach neu starten dürfen | aus | Der Monitor darf Home Assistant neu starten, aber nur, wenn ein installiertes Update darauf wartet |
 
+Aufträge holt die Integration einmal pro Minute ab. Ist auf dem Server das Relay eingerichtet, hält sie dafür zusätzlich eine ausgehende Verbindung offen und startet freigegebene Updates innerhalb von Sekunden. Die Weboberfläche lässt sich darüber nur öffnen, wenn auch der Fernzugriff eingeschaltet ist.
+
 Die Integration prüft jeden Auftrag selbst:
 
 - Installiert wird nur genau die Version, die Home Assistant gerade selbst anbietet. Adressen, Dateien oder ältere Versionen kann ein Auftrag nicht enthalten.

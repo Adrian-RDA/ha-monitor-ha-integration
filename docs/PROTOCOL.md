@@ -696,15 +696,18 @@ Web reads use existing `instances.view` and instance ACLs; hidden instances rema
 
 ## Remote access v1 (prototype)
 
-`POST /api/v1/agents/remote`, sent by integration 0.8.0 and later, only while remote access is switched on in its options. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 65,536 bytes, 30 rejected credentials/minute per source IP and six requests/minute per instance.
+`POST /api/v1/agents/remote`, sent by integration 0.8.0 and later, only while an option needs the relay: remote access, or since 0.12.0 patch management. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 65,536 bytes, 30 rejected credentials/minute per source IP and six requests/minute per instance.
 
 ```json
 {
     "schema_version": 1,
     "instance_id": "8d6bbf0e-35c4-4c0f-9e53-0f3a3f3f8a11",
-    "sent_at": "2026-12-31T12:00:01+00:00"
+    "sent_at": "2026-12-31T12:00:01+00:00",
+    "remote_access": true
 }
 ```
+
+`remote_access` is the consent for the web interface and optional; without it, `true` is assumed (integrations before 0.12.0). With `false` the instance gets no address for browsers, and the agent refuses every session.
 
 Response, or HTTP 404 if the server does not offer remote access for this instance:
 
@@ -734,7 +737,7 @@ Response, or HTTP 404 if the server does not offer remote access for this instan
 
 ### Tunnel
 
-The agent opens a WebSocket to `/.ha-monitor/agent` on the relay with `Authorization: Bearer <agent ticket>` and `X-Tunnel-Version: 1`. The browser posts `ticket=<session ticket>` to `/.ha-monitor/session`. The relay passes the ticket on, and the agent checks it again before the relay sets a cookie.
+The agent opens a WebSocket to `/.ha-monitor/agent` on the relay with `Authorization: Bearer <agent ticket>` and `X-Tunnel-Version: 2`. The relay also accepts version 1, which does not know `NOTIFY`. The browser posts `ticket=<session ticket>` to `/.ha-monitor/session`. The relay passes the ticket on, and the agent checks it again before the relay sets a cookie.
 
 Every binary message is one frame: type (1 byte), stream (4 bytes, big-endian), payload of at most 65,536 bytes. Text messages are not allowed.
 
@@ -751,12 +754,24 @@ Every binary message is one frame: type (1 byte), stream (4 bytes, big-endian), 
 | 10   | `SESSION`                   | stream 0, relay to agent: `ticket`, `client`                                             |
 | 11   | `RESULT`                    | stream 0, agent to relay: `sid`, `ok`                                                    |
 | 12   | `SESSION_END`               | stream 0, both directions: `sid`                                                         |
+| 13   | `NOTIFY`         | stream 0, relay to agent: empty object; ask for orders now                                          |
+
+`NOTIFY` carries no order. The agent sends its regular patch request at once, at most one every two seconds, and everything in "Patch v1" applies unchanged. Without the connection, orders arrive with the next request within a minute.
+
+### Control port
+
+The monitor talks to the relay on port 8080 between the containers; it is not published. Both requests are `POST` with `Authorization: Bearer <ticket>`, signed like the tickets above and valid for 30 seconds.
+
+| Path      | Ticket                        | Answer                                                              |
+| --------- | ----------------------------- | ------------------------------------------------------------------- |
+| `/notify` | `typ` `notify`, `ins` its UUID | `{"delivered": true}` if the agent is connected and knows `NOTIFY` |
+| `/status` | `typ` `status`, `ins` `*`     | `{"uptime": 120, "agents": ["<instance UUID>"]}`                    |
 
 Each stream may have 1 MiB unread per direction; a frame counts at least 256 bytes. At most 128 streams run at once. `relay/tunnel.py` and `relay/tickets.py` are identical copies of the files in the integration; raise `TUNNEL_VERSION` for incompatible changes.
 
 ## Patch v1
 
-`POST /api/v1/agents/patch`, sent by integration 0.9.0 and later, only while at least one category is approved in its options. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 262,144 bytes, 30 rejected credentials/minute per source IP and six requests/minute per instance. The agent asks once a minute and right after a change of state.
+`POST /api/v1/agents/patch`, sent by integration 0.9.0 and later, only while at least one category is approved in its options. Transport, bearer credential, HTTPS and JSON rules match Security v1. Budgets: 262,144 bytes, 30 rejected credentials/minute per source IP and 40 requests/minute per instance. The agent asks once a minute, right after a change of state and when it is notified through the relay.
 
 ```json
 {

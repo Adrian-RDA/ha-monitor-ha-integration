@@ -3,7 +3,7 @@
 Implemented in 0.9.0, restarts and the release post in 0.10.0. The [Laravel contract](PROTOCOL.md#patch-v1) describes the endpoint.
 
 - The option `patch_categories` is the consent and empty by default. Without it, nothing is sent and nothing is installed. `patch_large` is an additional consent for steps classified as `major` or `unknown`.
-- `patches.py` asks once a minute. The monitor cannot reach Home Assistant on its own.
+- `patches.py` asks once a minute, and at once when the monitor notifies it through the [relay connection](REMOTE_ACCESS.md). The monitor cannot reach Home Assistant on its own.
 - An order names one update entity, the installed and the target version and an expiry. It is refused unless Home Assistant offers exactly this update at that moment, in an approved category, installable, not skipped and not in progress. The Supervisor is left out because it updates itself.
 - Before the start, the agent claims the order and waits for the confirmation. Until then, the monitor can cancel. Every check runs again afterwards.
 - The record `running` is written to disk before the installation begins. After a restart the agent compares the installed version and never repeats the installation. Order ids are remembered, so a restored monitor database cannot trigger one twice. If this memory cannot be read, patch management stops.

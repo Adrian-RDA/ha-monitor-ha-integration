@@ -16,7 +16,7 @@ from typing import Any
 
 from aiohttp import ClientWebSocketResponse, WSMsgType, web
 
-TUNNEL_VERSION = 1
+TUNNEL_VERSION = 2
 AGENT_PATH = "/.ha-monitor/agent"
 CHUNK_BYTES = 65_536
 MAX_FRAME_BYTES = CHUNK_BYTES + 5
@@ -71,10 +71,12 @@ class Frame(IntEnum):
     SESSION = 10
     RESULT = 11
     SESSION_END = 12
+    # Relay to agent: ask the monitor for orders now. Carries no order itself.
+    NOTIFY = 13
 
 
 _PAYLOAD = frozenset({Frame.DATA, Frame.TEXT, Frame.BINARY})
-_SESSION = frozenset({Frame.SESSION, Frame.RESULT, Frame.SESSION_END})
+_SESSION = frozenset({Frame.SESSION, Frame.RESULT, Frame.SESSION_END, Frame.NOTIFY})
 
 
 class StreamReset(Exception):

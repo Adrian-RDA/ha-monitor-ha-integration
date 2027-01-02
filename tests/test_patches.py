@@ -117,7 +117,7 @@ def monitor(backend):
 def quick():
     with (
         patch.object(patches, "PATCH_INTERVAL", 0.05),
-        patch.object(patches, "BACKOFF_BASE", 0.01),
+        patch.object(patches, "REQUEST_GAP", 0.01),
         patch.object(patches, "VERIFY_SECONDS", 0.1),
         patch.object(patches, "VERIFY_POLL_SECONDS", 0.01),
         patch.object(ReleasePosts, "_async_text", return_value=None),

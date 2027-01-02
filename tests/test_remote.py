@@ -51,7 +51,7 @@ class RelayStandIn:
 
     async def handle(self, request):
         assert request.headers["Authorization"] == "Bearer agent.ticket"
-        assert request.headers["X-Tunnel-Version"] == "1"
+        assert request.headers["X-Tunnel-Version"] == "2"
         ws = web.WebSocketResponse()
         await ws.prepare(request)
 
@@ -192,8 +192,10 @@ def relay(backend):
     return relay
 
 
-async def start(hass, backend, entry, relay_session=None):
-    hass.config_entries.async_update_entry(entry, options={"remote_access": True})
+async def start(hass, backend, entry, relay_session=None, **options):
+    hass.config_entries.async_update_entry(
+        entry, options=options or {"remote_access": True}
+    )
     real = backend.session
 
     def create(_hass, **kwargs):
@@ -230,6 +232,66 @@ async def test_nothing_connects_by_default(hass, backend, entry, http, relay):
     assert entry.runtime_data.remote.status == "disabled"
 
 
+async def connected(remote):
+    async with asyncio.timeout(3):
+        while remote.status != "connected":  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+
+
+async def test_monitor_can_ask_for_an_immediate_request(
+    hass, backend, entry, http, relay
+):
+    """Patch management needs the connection, but does not open the web interface."""
+    backend.patch_handler = lambda _payload: {}
+    http.trusted_proxies = []
+    with patch("custom_components.ha_monitor_agent.patches.REQUEST_GAP", 0.2):
+        remote = await start(hass, backend, entry, patch_categories=["other"])
+        await connected(remote)
+        assert backend.remote_requests[0]["remote_access"] is False
+        assert not remote.remote_access
+        async with asyncio.timeout(3):
+            while not backend.patch_requests:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        # Several at once lead to one request, and not before the gap has passed.
+        for _ in range(5):
+            await relay.mux.send_session(Frame.NOTIFY, {})
+        await asyncio.sleep(0.1)
+        assert len(backend.patch_requests) == 1
+        await asyncio.sleep(0.5)
+        assert len(backend.patch_requests) == 2
+    sid = (await relay.session())["sid"]
+    assert await relay.answer() == (Frame.RESULT, {"sid": sid, "ok": False})
+    issues = ir.async_get(hass)
+    assert not issues.async_get_issue(DOMAIN, f"remote_blocked_{entry.entry_id}")
+    await remote.async_stop()
+    await remote._local.close()
+
+
+async def test_obstacle_keeps_orders_but_refuses_sessions(
+    hass, backend, entry, http, relay
+):
+    http.trusted_proxies = []
+    remote = await start(
+        hass, backend, entry, patch_categories=["other"], remote_access=True
+    )
+    await connected(remote)
+    assert backend.remote_requests[0]["remote_access"] is False
+    await relay.session()
+    assert (await relay.answer())[1]["ok"] is False
+    assert ir.async_get(hass).async_get_issue(
+        DOMAIN, f"remote_blocked_{entry.entry_id}"
+    )
+    await remote.async_stop()
+    await remote._local.close()
+
+
+async def test_notification_without_patch_management_is_ignored(remote, relay, backend):
+    await relay.mux.send_session(Frame.NOTIFY, {})
+    await relay.session()
+    assert (await relay.answer())[1]["ok"] is True
+    assert not backend.patch_requests
+
+
 async def test_requests_reach_home_assistant(hass, entry, remote, relay):
     sid = (await relay.session())["sid"]
     assert await relay.answer() == (Frame.RESULT, {"sid": sid, "ok": True})
@@ -255,6 +317,7 @@ async def test_requests_reach_home_assistant(hass, entry, remote, relay):
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     assert diagnostics["remote_access"] == {
         "enabled": True,
+        "connection": True,
         "status": "connected",
         "last_error": None,
         "sessions": 1,

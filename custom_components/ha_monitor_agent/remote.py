@@ -1,6 +1,7 @@
-"""Opt-in remote access: Home Assistant's web interface through an outbound tunnel.
+"""The outbound connection to the relay.
 
-Switching the option on is the consent. The agent checks every session ticket itself,
+It tells the agent when the monitor has an order, and carries Home Assistant's web
+interface if remote access is switched on. That option is the consent for it. The agent checks every session ticket itself,
 so the relay alone cannot open a session.
 """
 
@@ -118,7 +119,7 @@ class RemoteSession:
 
 
 class RemoteAccess:
-    """Keep one connection to the relay and serve approved sessions through it."""
+    """Keep one connection to the relay while any option needs it."""
 
     def __init__(
         self, hass: HomeAssistant, entry: AgentConfigEntry, heartbeat: HeartbeatSender
@@ -140,15 +141,25 @@ class RemoteAccess:
 
     @property
     def enabled(self) -> bool:
-        return self.entry.options.get(CONF_ENABLED, True) and self.entry.options.get(
-            CONF_REMOTE_ACCESS, False
+        return self.entry.options.get(CONF_ENABLED, True) and (
+            self.remote_access or self._receives_orders
         )
+
+    @property
+    def remote_access(self) -> bool:
+        """Consent for the web interface. Without it, every session is refused."""
+        return self.entry.options.get(CONF_REMOTE_ACCESS, False)
+
+    @property
+    def _receives_orders(self) -> bool:
+        patches = self.heartbeat.patches
+        return patches is not None and patches.enabled
 
     @callback
     def async_start(self) -> None:
-        if not self.enabled:
+        if not self.remote_access:
             self._clear_issue()
-        elif not self._stopped and self._start_listener is None:
+        if self.enabled and not self._stopped and self._start_listener is None:
             self.status = "connecting"
             self._start_listener = async_at_started(self.hass, self._at_started)
 
@@ -205,6 +216,13 @@ class RemoteAccess:
     @callback
     def _block(self, reason: str) -> None:
         self.status, self.last_error = "blocked", reason
+        self._report(reason)
+
+    @callback
+    def _report(self, reason: str) -> None:
+        if not self.remote_access:
+            # Orders still arrive with the next regular request.
+            return
         ir.async_create_issue(
             self.hass,
             DOMAIN,
@@ -216,9 +234,11 @@ class RemoteAccess:
         )
 
     async def _async_run(self) -> None:
-        if (obstacle := self._obstacle()) is not None:
-            self._block(obstacle)
-            return
+        if self.remote_access and (obstacle := self._obstacle()) is not None:
+            if not self._receives_orders:
+                self._block(obstacle)
+                return
+            self._report(obstacle)
         relay = async_create_clientsession(
             self.hass, cookie_jar=DummyCookieJar(), middlewares=(_reject_redirects,)
         )
@@ -264,6 +284,7 @@ class RemoteAccess:
                 "schema_version": SCHEMA_VERSION,
                 "instance_id": self.entry.data[CONF_INSTANCE_ID],
                 "sent_at": dt_util.utcnow().isoformat(),
+                "remote_access": self.remote_access and self._obstacle() is None,
             }
         )
         offer = await self.heartbeat.client.async_remote(
@@ -284,7 +305,8 @@ class RemoteAccess:
         self._offer = offer
         self._mux = Mux(ws, on_open=self._async_stream, on_session=self._async_session)
         self.status = "connected"
-        self._clear_issue()
+        if self.remote_access and self._obstacle() is None:
+            self._clear_issue()
         renew = asyncio.create_task(self._async_renew(ws))
         try:
             await self._mux.run()
@@ -301,7 +323,11 @@ class RemoteAccess:
         await ws.close()
 
     async def _async_session(self, kind: Frame, value: dict[str, Any]) -> None:
-        """Answer a session request, or end a session the relay has closed."""
+        """Answer a session request, end a closed session or ask for orders."""
+        if kind is Frame.NOTIFY:
+            if self._receives_orders:
+                self.heartbeat.patches.notify()
+            return
         if kind is Frame.SESSION_END:
             self._end(str(value.get("sid")))
             return
@@ -319,7 +345,8 @@ class RemoteAccess:
         sid, end, now = claims["sid"], claims["end"], int(time.time())
         self._used = {key: until for key, until in self._used.items() if until > now}
         accepted = (
-            claims["ins"] == self.entry.data[CONF_INSTANCE_ID]
+            self.remote_access
+            and claims["ins"] == self.entry.data[CONF_INSTANCE_ID]
             and sid not in self._used
             and now < end <= now + MAX_SESSION_SECONDS
             and len(self.sessions) < MAX_SESSIONS

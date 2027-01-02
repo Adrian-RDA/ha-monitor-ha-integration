@@ -527,7 +527,13 @@ class LaravelBackend:
         payload = await request.json()
         self.remote_requests.append(payload)
         assert request.headers["Authorization"] == f"Bearer {self.token}"
-        assert set(payload) == {"schema_version", "instance_id", "sent_at"}
+        assert set(payload) == {
+            "schema_version",
+            "instance_id",
+            "sent_at",
+            "remote_access",
+        }
+        assert type(payload["remote_access"]) is bool
         assert payload["instance_id"] == self.instance_id
         if self.remote_offer is None:
             return web.json_response({}, status=404)
