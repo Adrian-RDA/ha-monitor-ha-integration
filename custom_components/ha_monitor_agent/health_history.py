@@ -13,6 +13,9 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 
 STORAGE_TIMEOUT = 5
+# A write while HA archives .storage can fail the backup itself, so a withdrawal
+# waits for the next confirmed result, the unload or HA's final-write event.
+WITHDRAW_DELAY = 86400
 _FIELDS = frozenset(
     {"status", "observed_at", "last_attempt_at", "last_success_at", "error_code"}
 )
@@ -81,7 +84,7 @@ class BackupHistory:
     """Retain only a confirmed terminal lifecycle, coalescing pending writes.
 
     The record is resumable while the collector has watched without interruption.
-    A new attempt or the end of the subscription withdraws that immediately;
+    A new attempt or the end of the subscription withdraws that;
     the record then remains historical and appears only in local diagnostics.
     """
 
@@ -120,11 +123,11 @@ class BackupHistory:
         if self._data is None and loaded is not None:
             self._data = loaded
             if self._gap:
-                self._save()
+                self._save(delay=WITHDRAW_DELAY)
             else:
                 self._ids = _resume_ids(stored)
 
-    def _save(self, delay: float = 0) -> None:
+    def _save(self, delay: float) -> None:
         self._dirty = True
         # HA handles executor I/O, atomic replacement and its final-write event.
         self.store.async_delay_save(self._payload, delay=delay)
@@ -135,7 +138,7 @@ class BackupHistory:
         self._gap = True
         if self._ids is not None:
             self._ids = None
-            self._save()
+            self._save(delay=WITHDRAW_DELAY)
 
     @callback
     def observed(self, data: dict[str, Any], known_ids: list[str]) -> None:
