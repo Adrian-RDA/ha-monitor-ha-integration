@@ -443,3 +443,29 @@ async def test_unload_before_the_restore_finished_withdraws_the_saved_status(
     await second.async_flush()
     stored = hass_storage[first.store.key]["data"]
     assert stored["known_backup_ids"] is None and stored["status"] == "ok"
+
+
+async def test_nothing_is_written_while_a_backup_runs(
+    hass, backend, entry, manager, freezer, hass_storage
+):
+    """A file changing in .storage can make Home Assistant's own backup fail."""
+    health = await make_health(hass, backend, entry)
+    emit(manager, CreateBackupState.IN_PROGRESS)
+    emit(manager, CreateBackupState.COMPLETED)
+    freezer.tick(2)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    with patch.object(health.backup_history.store, "_async_write_data") as write:
+        emit(manager, CreateBackupState.IN_PROGRESS)
+        freezer.tick(3600)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert not write.called
+    assert health.backup_history.resumable is None
+    emit(manager, CreateBackupState.COMPLETED)
+    freezer.tick(2)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    stored = hass_storage[health.backup_history.store.key]["data"]
+    assert stored["last_attempt_at"] == health.backup._data["last_attempt_at"]
+    assert stored["known_backup_ids"] == []
