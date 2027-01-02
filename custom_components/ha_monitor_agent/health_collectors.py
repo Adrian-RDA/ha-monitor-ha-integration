@@ -216,15 +216,23 @@ class BackupCollector:
     HA 2026.10/11 CreateBackupEvent has no timestamp. The synchronous subscription
     timestamps start/completion as they happen. Stored automatic-backup dates
     cannot describe manual attempts, so they are deliberately not merged here.
+
+    A saved observation continues after an HA restart only if nothing indicates
+    an attempt that this collector did not see. Its original times are kept.
     """
 
     def __init__(
         self,
         hass: HomeAssistant,
-        on_confirmed: Callable[[dict[str, Any]], None] | None = None,
+        on_confirmed: Callable[[dict[str, Any], list[str]], None] | None = None,
+        on_gap: Callable[[], None] | None = None,
     ) -> None:
         self.hass = hass
         self._on_confirmed = on_confirmed
+        self._on_gap = on_gap
+        self._saved: tuple[dict[str, Any], list[str]] | None = None
+        self._pristine = True
+        self.resumed = False
         self._manager = None
         self._unsubscribe = None
         self._data = neutral_backup()
@@ -258,7 +266,54 @@ class BackupCollector:
             unsubscribe = manager.async_subscribe_events(self._on_event)
             self._manager = manager
             self._unsubscribe = unsubscribe
+        self._resume()
         return "complete"
+
+    @callback
+    def offer(self, saved: dict[str, Any], known_ids: list[str]) -> None:
+        """Accept an observation saved before the restart, unless newer events exist."""
+        if self._pristine:
+            self._saved = (saved, known_ids)
+            self._resume()
+
+    def _resume(self) -> None:
+        if self._saved is None or self._manager is None:
+            return
+        (saved, known_ids), self._saved = self._saved, None
+        try:
+            attempted = self._manager.config.data.last_attempted_automatic_backup
+            if (
+                # Any action since HA started, including a finished restore.
+                self._manager.last_action_event is not None
+                # Backups made while the agent was not watching.
+                or not set(self._known_ids()) <= set(known_ids)
+                or attempted is not None
+                and attempted > datetime.fromisoformat(saved["observed_at"])
+            ):
+                self._gap()
+                return
+        except Exception:
+            self._gap()
+            return
+        self._data = {
+            "coverage": "complete",
+            **{key: saved[key] for key in self._data if key != "coverage"},
+        }
+        self.resumed = True
+
+    def _known_ids(self) -> list[str]:
+        return [backup["backup_id"] for backup in self._manager.known_backups.to_list()]
+
+    @callback
+    def _gap(self) -> None:
+        """The saved observation no longer describes the latest attempt."""
+        self._saved = None
+        self._pristine = self.resumed = False
+        if self._on_gap is not None:
+            try:
+                self._on_gap()
+            except Exception:
+                pass
 
     @callback
     def _on_event(self, event) -> None:
@@ -267,6 +322,7 @@ class BackupCollector:
             self._observe(event)
         except Exception:
             self._data = neutral_backup("unavailable")
+            self._gap()
 
     def _observe(self, event) -> None:
         from homeassistant.components.backup.manager import (
@@ -277,6 +333,9 @@ class BackupCollector:
         if not isinstance(event, CreateBackupEvent):
             return
         now = dt_util.utcnow().isoformat()
+        if self._data["status"] != "running":
+            # Until this attempt is confirmed, a restart must not revive the last one.
+            self._gap()
         if event.state == CreateBackupState.IN_PROGRESS:
             if event.stage is None:
                 self._data = {
@@ -308,7 +367,9 @@ class BackupCollector:
             }:
                 if self._on_confirmed is not None:
                     try:
-                        self._on_confirmed({**self._data, "observed_at": now})
+                        self._on_confirmed(
+                            {**self._data, "observed_at": now}, self._known_ids()
+                        )
                     except Exception:
                         pass
 
@@ -341,11 +402,14 @@ class BackupCollector:
             )
         ):
             self._data = neutral_backup()
+            self.resumed = False
         return dict(self._data)
 
     @callback
     def stop(self) -> None:
         if self._unsubscribe is not None:
             self._unsubscribe()
+            # Backups can now run unseen. HA's own shutdown does not get here.
+            self._gap()
         self._unsubscribe = self._manager = None
         self._data = neutral_backup()

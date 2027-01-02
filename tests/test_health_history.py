@@ -1,11 +1,20 @@
-"""Confirmed backup evidence survives locally, without becoming current again."""
+"""Confirmed backup evidence survives a restart, but never an observation gap."""
 
 import asyncio
 from datetime import timedelta
 import json
 from unittest.mock import patch
 
-from homeassistant.components.backup.manager import CreateBackupState
+from homeassistant.components.backup.const import DATA_MANAGER
+from homeassistant.components.backup.manager import (
+    BackupManager,
+    CoreBackupReaderWriter,
+    CreateBackupState,
+    IdleEvent,
+    KnownBackup,
+    RestoreBackupEvent,
+    RestoreBackupState,
+)
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
 from homeassistant.core import CoreState
 from homeassistant.util import dt as dt_util
@@ -25,7 +34,7 @@ from .test_health_collectors import manager as manager
 @pytest.mark.parametrize(
     "terminal", [CreateBackupState.COMPLETED, CreateBackupState.FAILED]
 )
-async def test_confirmed_metadata_persists_but_never_rehydrates_current_status(
+async def test_confirmed_metadata_is_only_historical_after_an_unload(
     hass, backend, entry, manager, hass_storage, freezer, terminal
 ):
     health = await make_health(hass, backend, entry)
@@ -39,8 +48,9 @@ async def test_confirmed_metadata_persists_but_never_rehydrates_current_status(
     )
     await health.async_stop()  # Flush without waiting for the delayed save.
     stored = hass_storage[health.backup_history.store.key]["data"]
-    assert stored == confirmed
-    assert set(stored) == {
+    # The unload ended the observation, so the record is no longer resumable.
+    assert stored == {**confirmed, "known_backup_ids": None}
+    assert set(confirmed) == {
         "status",
         "last_attempt_at",
         "last_success_at",
@@ -52,9 +62,9 @@ async def test_confirmed_metadata_persists_but_never_rehydrates_current_status(
     )
 
     freezer.tick(60)
-    # Emulate a new coordinator/process with no old in-memory evidence.
+    # Home Assistant kept running without the agent: later attempts may be missing.
     reloaded = await make_health(hass, backend, entry)
-    await reloaded.backup_history.async_load()
+    await reloaded._async_restore_backup()
     assert reloaded.backup_history.last_confirmed == confirmed
     assert reloaded.data["backup"]["coverage"] == "unknown"
     assert reloaded.data["backup"]["last_attempt_at"] is None
@@ -172,7 +182,7 @@ async def test_slow_restore_does_not_gate_startup_or_unload(hass, backend, entry
 
 async def test_stalled_storage_write_cannot_hold_unload_indefinitely(hass):
     history = BackupHistory(hass, "isolated")
-    history.observed(evidence())
+    history.observed(evidence(), [])
     gate = asyncio.Event()
 
     async def stalled_write(_data):
@@ -247,7 +257,7 @@ async def test_live_confirmation_wins_restore_race_and_writes_coalesce(
         freezer.tick(60)
         newest = evidence()
         for _ in range(10):
-            history.observed(newest)
+            history.observed(newest, [])
         gate.set()
         await task
     assert history.last_confirmed == newest
@@ -255,17 +265,23 @@ async def test_live_confirmation_wins_restore_race_and_writes_coalesce(
     freezer.tick(2)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass_storage[history.store.key]["data"] == newest
+    assert hass_storage[history.store.key]["data"] == {
+        **newest,
+        "known_backup_ids": [],
+    }
 
 
 async def test_final_write_flush_and_clock_rollback(hass, freezer, hass_storage):
     history = BackupHistory(hass, "isolated")
-    history.observed(evidence())
+    history.observed(evidence(), [])
     hass.set_state(CoreState.stopping)
     await history.async_flush()
     hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
     await hass.async_block_till_done()
-    assert hass_storage[history.store.key]["data"] == history.last_confirmed
+    assert hass_storage[history.store.key]["data"] == {
+        **history.last_confirmed,
+        "known_backup_ids": [],
+    }
     freezer.tick(-100)
     assert history.last_confirmed is None
     hass.set_state(CoreState.running)
@@ -285,3 +301,145 @@ async def test_no_history_io_or_subscription_without_backup_consent(
         health = entry.runtime_data.health
         assert health._history_task is health.backup._unsubscribe is None
         assert not health.backup_history._dirty
+
+
+def add_known(manager, backup_id):
+    manager.known_backups._backups[backup_id] = KnownBackup(
+        backup_id=backup_id,
+        failed_addons=[],
+        failed_agent_ids=[],
+        failed_folders=[],
+    )
+
+
+async def restart(hass, backend, entry, freezer, before=lambda manager: None):
+    """Replace the process: nothing is unloaded, only pending writes are flushed."""
+    old = entry.runtime_data.health
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+    old.backup._unsubscribe()
+    freezer.tick(600)
+    manager = BackupManager(hass, CoreBackupReaderWriter(hass))
+    manager.async_on_backup_event(IdleEvent())
+    hass.data[DATA_MANAGER] = manager
+    before(manager)
+    health = await make_health(hass, backend, entry)
+    await health._async_restore_backup()
+    await health.async_collect()
+    return manager, health
+
+
+@pytest.mark.parametrize(
+    "terminal", [CreateBackupState.COMPLETED, CreateBackupState.FAILED]
+)
+async def test_restart_resumes_the_last_status_with_its_original_times(
+    hass, backend, entry, manager, hass_storage, freezer, terminal
+):
+    health = await make_health(hass, backend, entry)
+    emit(manager, CreateBackupState.IN_PROGRESS)
+    freezer.tick(5)
+    add_known(manager, "first")
+    add_known(manager, "expired")
+    emit(manager, terminal)
+    await health.async_collect()
+    before = health.data["backup"]
+
+    # Retention may delete known backups; that is not a new attempt.
+    manager, health = await restart(
+        hass, backend, entry, freezer, lambda new: add_known(new, "first")
+    )
+    assert health.data["backup"] == before
+    assert before["last_attempt_at"] < health.data["observed_at"]
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    history = diagnostics["health"]["backup_history"]
+    assert history["interpretation"] == "resumed_after_restart"
+    assert "known_backup_ids" not in history["last_confirmed"]
+    await health.uploader.async_send_once()
+    assert backend.health_requests[-1][0]["report"]["backup"] == before
+
+    # A second restart without a backup in between works the same way.
+    manager, health = await restart(hass, backend, entry, freezer)
+    assert health.data["backup"] == before
+
+    emit(manager, CreateBackupState.IN_PROGRESS)
+    await health.async_collect()
+    assert health.data["backup"]["status"] == "running"
+    assert health.data["backup"]["last_success_at"] == before["last_success_at"]
+    assert not health.backup.resumed
+    # Home Assistant stops in the middle of the backup: the outcome is unknown.
+    _, health = await restart(hass, backend, entry, freezer)
+    assert health.data["backup"]["status"] == "unknown"
+
+
+def unseen_backup(manager):
+    add_known(manager, "unseen")
+
+
+def unseen_automatic_attempt(manager):
+    manager.config.data.last_attempted_automatic_backup = dt_util.utcnow()
+
+
+def finished_restore(manager):
+    manager.async_on_backup_event(
+        RestoreBackupEvent(reason=None, stage=None, state=RestoreBackupState.COMPLETED)
+    )
+    manager.async_on_backup_event(IdleEvent())
+
+
+def incompatible_manager(manager):
+    del manager.known_backups
+
+
+@pytest.mark.parametrize(
+    "before",
+    [unseen_backup, unseen_automatic_attempt, finished_restore, incompatible_manager],
+)
+async def test_restart_stays_unknown_when_an_attempt_may_be_missing(
+    hass, backend, entry, manager, freezer, before
+):
+    await make_health(hass, backend, entry)
+    emit(manager, CreateBackupState.IN_PROGRESS)
+    emit(manager, CreateBackupState.COMPLETED)
+    _, health = await restart(hass, backend, entry, freezer, before)
+    assert health.data["backup"]["status"] == "unknown"
+    assert health.data["backup"]["last_success_at"] is None
+    assert health.backup_history.last_confirmed["status"] == "ok"
+    # The doubt is permanent, even if the next start shows no trace of it.
+    _, health = await restart(hass, backend, entry, freezer)
+    assert health.data["backup"]["status"] == "unknown"
+
+
+async def test_records_of_older_versions_are_not_resumed(hass):
+    history = BackupHistory(hass, "isolated")
+    with patch.object(history.store, "async_load", return_value=evidence()):
+        await history.async_load()
+    assert history.last_confirmed is not None and history.resumable is None
+
+
+async def test_event_before_the_restore_finished_withdraws_the_saved_status(
+    hass, backend, entry, manager, freezer
+):
+    await make_health(hass, backend, entry)
+    emit(manager, CreateBackupState.IN_PROGRESS)
+    emit(manager, CreateBackupState.COMPLETED)
+    manager, _ = await restart(hass, backend, entry, freezer)
+    health = await make_health(hass, backend, entry)
+    emit(manager, CreateBackupState.IN_PROGRESS)
+    await health._async_restore_backup()
+    await health.async_collect()
+    assert health.data["backup"]["status"] == "running"
+    assert health.backup_history.resumable is None
+
+
+async def test_unload_before_the_restore_finished_withdraws_the_saved_status(
+    hass, hass_storage
+):
+    first = BackupHistory(hass, "isolated")
+    first.observed(evidence(), [])
+    await first.async_flush()
+    assert hass_storage[first.store.key]["data"]["known_backup_ids"] == []
+    second = BackupHistory(hass, "isolated")
+    second.gap()
+    await second.async_flush()
+    stored = hass_storage[first.store.key]["data"]
+    assert stored["known_backup_ids"] is None and stored["status"] == "ok"

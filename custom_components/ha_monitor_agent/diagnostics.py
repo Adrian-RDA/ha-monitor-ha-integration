@@ -70,7 +70,9 @@ async def async_get_config_entry_diagnostics(
             "dropped_reports": health.uploader.dropped_snapshots,
             "last_observed_at": health.data["observed_at"] if health.data else None,
             "backup_history": {
-                "interpretation": "historical_only",
+                "interpretation": "resumed_after_restart"
+                if health.backup.resumed
+                else "historical_only",
                 "last_confirmed": health.backup_history.last_confirmed,
             },
             "coverage": {
