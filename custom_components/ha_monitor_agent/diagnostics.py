@@ -116,7 +116,8 @@ async def async_get_config_entry_diagnostics(
         remote = sender.remote
         # State only: the relay address and visitors stay out of support files.
         result["remote_access"] = {
-            "enabled": remote.enabled,
+            "enabled": remote.remote_access,
+            "connection": remote.enabled,
             "status": remote.status,
             "last_error": remote.last_error,
             "sessions": len(remote.sessions),

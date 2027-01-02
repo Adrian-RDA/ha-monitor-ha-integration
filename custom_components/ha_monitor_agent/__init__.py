@@ -47,10 +47,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: AgentConfigEntry) -> boo
     sender.health.async_start()
     sender.security = SecurityCoordinator(hass, entry, sender)
     sender.security.async_start()
-    sender.remote = RemoteAccess(hass, entry, sender)
-    sender.remote.async_start()
     sender.patches = PatchCoordinator(hass, entry, sender)
     sender.patches.async_start()
+    # After the patches: their consent decides whether a connection is needed.
+    sender.remote = RemoteAccess(hass, entry, sender)
+    sender.remote.async_start()
     # Neither local I/O nor the receiver's initial response gates the other task.
     sender.monitoring.async_start()
     # Local collection must also work with a revoked/unreachable credential.
