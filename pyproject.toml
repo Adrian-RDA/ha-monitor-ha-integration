@@ -14,7 +14,7 @@ test-tools = [
 ]
 dev = [
     { include-group = "test-tools" },
-    "aiohasupervisor==0.11.1",
+    "aiohasupervisor==0.11.0",
     "pytest-homeassistant==2026.12.4",
     "ruff==0.17.3",
 ]
